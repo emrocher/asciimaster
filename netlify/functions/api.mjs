@@ -1,7 +1,7 @@
 // aquarium.ascii — the small server: accounts, cloud save, friends, public profiles, fish gifts.
 // Everything is kept in Netlify Blobs (one store, keys by prefix).
 import { getStore } from '@netlify/blobs';
-import { scryptSync, randomBytes, timingSafeEqual } from 'node:crypto';
+import { scryptSync, randomBytes, timingSafeEqual, createHmac } from 'node:crypto';
 
 export const config = { path: '/api/*' };
 
@@ -115,18 +115,13 @@ export default async (req) => {
       const q = new URLSearchParams({ client_id: FT_UID, redirect_uri: ftRedirect(url), response_type: 'code', scope: 'public', state });
       return json({ url: 'https://api.intra.42.fr/oauth/authorize?' + q });
     }
-    if (path === '42/callback' && M === 'GET') {
-      const st = url.searchParams.get('state') || '', code = url.searchParams.get('code');
-      if (url.searchParams.get('error')) return backTo(url, { e42: 'Connexion 42 annulée.' });
+    if (path === '42/finish' && M === 'GET') { // step 3: the edge function (callback42.js) already asked 42 who this is
+      const q = url.searchParams, l42 = low(q.get('login')), st = q.get('state') || '', ts = +q.get('ts') || 0, sig = q.get('sig') || '';
+      const good = createHmac('sha256', process.env.FT_SECRET || '').update(`${l42}.${st}.${ts}`).digest('hex');
+      if (!process.env.FT_SECRET || sig.length !== good.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(good)) || Math.abs(Date.now() - ts) > 5 * 60e3) return backTo(url, { e42: 'Le lien 42 a expiré, réessaie.' });
       const O = /^[A-Za-z0-9_-]{10,}$/.test(st) ? await s.get('oauth/' + st, { type: 'json' }) : null;
       if (O) await s.delete('oauth/' + st);
-      if (!O || O.exp < Date.now() || !code) return backTo(url, { e42: 'Le lien 42 a expiré, réessaie.' });
-      const tr = await fetch('https://api.intra.42.fr/oauth/token', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ grant_type: 'authorization_code', client_id: FT_UID, client_secret: process.env.FT_SECRET, code, redirect_uri: ftRedirect(url), state: st }) });
-      if (!tr.ok) return backTo(url, { e42: '42 a refusé la connexion, réessaie.' });
-      const { access_token } = await tr.json();
-      const mr = await fetch('https://api.intra.42.fr/v2/me', { headers: { authorization: 'Bearer ' + access_token } });
-      if (!mr.ok) return backTo(url, { e42: 'Impossible de lire ton profil 42.' });
-      const l42 = low((await mr.json()).login);
+      if (!O || O.exp < Date.now()) return backTo(url, { e42: 'Le lien 42 a expiré, réessaie.' });
       if (!L42_RE.test(l42)) return backTo(url, { e42: 'Login 42 inattendu.' });
       const ownerId = await s.get('l42/' + l42), owner = ownerId ? await getUser(s, ownerId) : null;
       if (O.mode === 'link') {
