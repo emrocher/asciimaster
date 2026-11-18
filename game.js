@@ -1514,6 +1514,14 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) save(
 addEventListener('pagehide', save);
 
 G = load();
+// coming back from the 42 sign-in page: the server puts the result in the address (#t42=token, #e42=error, #l42=login)
+const H42 = (() => {
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (!h.has('t42') && !h.has('e42') && !h.has('l42')) return null;
+  history.replaceState(null, '', location.pathname); // also drops the ?state=&code= Netlify copies over
+  if (h.get('t42')) try { localStorage.setItem('aquarium.ascii.tok', h.get('t42')); } catch {}
+  return { tok: h.get('t42'), isNew: h.get('new') === '1', err: h.get('e42'), linked: h.get('l42') };
+})();
 // you need an account: without a login the landing page shows first (a game already on this device is kept)
 const HAS_TOK = (() => { try { return !!localStorage.getItem('aquarium.ascii.tok'); } catch { return false; } })();
-if (G && HAS_TOK) boot(); else startScreen();
+if (G && HAS_TOK && !(H42 && H42.tok)) boot(); else startScreen();

@@ -424,3 +424,19 @@ button, .tabs, .tools, canvas { -webkit-user-select: none; user-select: none; -w
 .room-wrap.term .room-hint { bottom: 36px; color: rgba(255,255,255,.4); }
 .room-wrap.term .room-hint { left: 50%; right: auto; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); padding: 3px 10px; border-radius: 6px; background: rgba(0,0,0,.7); color: rgba(255,255,255,.6); }
 .room-wrap.term .room-hint:empty { display: none; }
+
+/* 42 sign-in: shown only when the server has the 42 keys */
+.only42 { display: none !important; }
+.has42 .no42 { display: none !important; }
+.has42 .btn.only42 { display: inline-flex !important; }
+.has42 div.only42, .has42 p.only42 { display: block !important; }
+.m42 { display: inline-grid; place-items: center; min-width: 22px; height: 18px; padding: 0 3px; border-radius: 3px; background: #fff; color: #000; font: 800 11px var(--mono); }
+.btn42 { width: 100%; justify-content: center; align-items: center; gap: 10px; background: #000; color: #fff; border: 1px solid #3a3d46; }
+.btn42:hover { border-color: #fff; }
+.l42box .btn42 { width: auto; }
+.or42 { position: relative; text-align: center; margin: 14px 0 10px; color: var(--dim); font-size: 12px; }
+.or42::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid var(--line); }
+.or42 span { position: relative; padding: 0 10px; background: var(--panel); }
+.hint42 { margin: 8px 0 0; color: var(--dim); font-size: 12px; text-align: center; }
+.l42box { margin: 18px 0 8px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); max-width: 560px; }
+.l42box p { margin: 0 0 10px; line-height: 1.5; }

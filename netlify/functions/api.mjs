@@ -11,6 +11,10 @@ const NAME_RE = /^[a-z0-9_-]{3,16}$/, L42_RE = /^[a-z0-9-]{2,20}$/;
 const MAX_SAVE = 4_000_000, MAX_FRIENDS = 200, MAX_GIFTS = 50, REF_DAYS = 7;
 const refEgg = () => ({ tier: 'e2', hue: Math.floor(Math.random() * 360), pat: 'stripes', name: 'Œuf de parrainage' });
 
+// 42 sign-in (OAuth): the app keys live in Netlify env vars FT_UID / FT_SECRET
+const ft42On = () => !!(process.env.FT_UID && process.env.FT_SECRET);
+const ftRedirect = (url) => process.env.FT_REDIRECT || url.origin + '/api/42/callback';
+const backTo = (url, frag) => new Response(null, { status: 302, headers: { location: url.origin + '/#' + new URLSearchParams(frag).toString(), 'cache-control': 'no-store' } });
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 const fail = (msg, status = 400) => json({ error: msg }, status);
 const low = (s) => String(s || '').trim().toLowerCase();
@@ -39,7 +43,7 @@ async function newSession(s, u) {
 
 // what anyone can see about a player
 function pub(u) {
-  return { name: u.name, id: u.id, login42: u.login42 || null, bio: u.bio || '', since: u.created, seen: u.seen || u.created, profile: u.profile || null, friends: (u.friends || []).length, refs: u.refs || 0, refBy: u.refBy || null };
+  return { name: u.name, id: u.id, login42: u.login42 || null, v42: !!u.v42, bio: u.bio || '', since: u.created, seen: u.seen || u.created, profile: u.profile || null, friends: (u.friends || []).length, refs: u.refs || 0, refBy: u.refBy || null };
 }
 // a small card for lists (search results, friend list)
 function card(u) { const p = u.profile || {}; return { name: u.name, id: u.id, login42: u.login42 || null, fish: p.fish || 0, species: p.species || 0, top: (p.showcase || []).slice(0, 3), seen: u.seen || u.created }; }
@@ -80,7 +84,7 @@ export default async (req) => {
       if (!NAME_RE.test(id)) return fail('Pseudo : 3 à 16 caractères, lettres, chiffres, - ou _');
       if (pass.length < 6) return fail('Mot de passe : au moins 6 caractères');
       if (await getUser(s, id)) return fail('Ce pseudo est déjà pris');
-      const l42 = low(body.login42);
+      const l42 = ft42On() ? '' : low(body.login42);
       if (l42 && !L42_RE.test(l42)) return fail('Login 42 invalide');
       if (l42 && (await s.get('l42/' + l42))) return fail('Ce login 42 est déjà lié à un autre compte');
       const u = { id, name: clip(String(body.name).trim(), 16), ...hashPass(pass), created: Date.now(), seen: Date.now(), login42: l42 || null, bio: '', friends: [], reqIn: [], reqOut: [], profile: null };
@@ -92,8 +96,55 @@ export default async (req) => {
       let id = low(body.name);
       if (!(await getUser(s, id))) { const via42 = await s.get('l42/' + id); if (via42) id = via42; }
       const u = await getUser(s, id);
+      if (u && !u.hash) return fail('Ce compte se connecte avec 42 (bouton « Continuer avec 42 »). Tu peux ajouter un mot de passe dans ton profil.', 401);
       if (!u || !checkPass(String(body.pass || ''), u)) return fail('Pseudo ou mot de passe incorrect', 401);
       return json({ token: await newSession(s, u), me: pub(u) });
+    }
+
+    if (path === 'config' && M === 'GET') return json({ oauth42: ft42On() });
+    // ------------------------------------------------------------ 42 sign-in
+    if (path === '42/start' && M === 'POST') {
+      if (!ft42On()) return fail('La connexion 42 n’est pas encore activée');
+      const mode = body.mode === 'link' ? 'link' : 'login';
+      let uid = null;
+      if (mode === 'link') { const me0 = await auth(s, req); if (!me0) return fail('Connecte-toi d’abord', 401); uid = me0.id; }
+      const state = randomBytes(18).toString('base64url');
+      await s.setJSON('oauth/' + state, { mode, uid, exp: Date.now() + 10 * 60e3 });
+      const q = new URLSearchParams({ client_id: process.env.FT_UID, redirect_uri: ftRedirect(url), response_type: 'code', scope: 'public', state });
+      return json({ url: 'https://api.intra.42.fr/oauth/authorize?' + q });
+    }
+    if (path === '42/callback' && M === 'GET') {
+      const st = url.searchParams.get('state') || '', code = url.searchParams.get('code');
+      if (url.searchParams.get('error')) return backTo(url, { e42: 'Connexion 42 annulée.' });
+      const O = /^[A-Za-z0-9_-]{10,}$/.test(st) ? await s.get('oauth/' + st, { type: 'json' }) : null;
+      if (O) await s.delete('oauth/' + st);
+      if (!O || O.exp < Date.now() || !code) return backTo(url, { e42: 'Le lien 42 a expiré, réessaie.' });
+      const tr = await fetch('https://api.intra.42.fr/oauth/token', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ grant_type: 'authorization_code', client_id: process.env.FT_UID, client_secret: process.env.FT_SECRET, code, redirect_uri: ftRedirect(url), state: st }) });
+      if (!tr.ok) return backTo(url, { e42: '42 a refusé la connexion, réessaie.' });
+      const { access_token } = await tr.json();
+      const mr = await fetch('https://api.intra.42.fr/v2/me', { headers: { authorization: 'Bearer ' + access_token } });
+      if (!mr.ok) return backTo(url, { e42: 'Impossible de lire ton profil 42.' });
+      const l42 = low((await mr.json()).login);
+      if (!L42_RE.test(l42)) return backTo(url, { e42: 'Login 42 inattendu.' });
+      const ownerId = await s.get('l42/' + l42), owner = ownerId ? await getUser(s, ownerId) : null;
+      if (O.mode === 'link') {
+        const me1 = await getUser(s, O.uid); if (!me1) return backTo(url, { e42: 'Compte introuvable.' });
+        if (owner && owner.id !== me1.id) {
+          if (owner.v42) return backTo(url, { e42: `Ce compte 42 est déjà lié au compte ${owner.name}.` });
+          owner.login42 = null; await putUser(s, owner); // someone had only typed this login: the real 42 owner wins
+        }
+        if (me1.login42 && me1.login42 !== l42) await s.delete('l42/' + me1.login42);
+        me1.login42 = l42; me1.v42 = true; await putUser(s, me1); await s.set('l42/' + l42, me1.id);
+        return backTo(url, { l42 });
+      }
+      if (owner && owner.v42) { owner.seen = Date.now(); await putUser(s, owner); return backTo(url, { t42: await newSession(s, owner) }); }
+      if (owner) { owner.login42 = null; await putUser(s, owner); }
+      // first time with 42: a new account named after the 42 login
+      let id = l42.slice(0, 16); if (id.length < 3) id = (id + '-42').slice(0, 16);
+      for (let k = 0; await getUser(s, id); k++) id = l42.slice(0, 12) + (k ? '-' + Math.floor(Math.random() * 999) : '-42');
+      const nu = { id, name: id, salt: null, hash: null, created: Date.now(), seen: Date.now(), login42: l42, v42: true, bio: '', friends: [], reqIn: [], reqOut: [], profile: null };
+      await putUser(s, nu); await s.set('l42/' + l42, id);
+      return backTo(url, { t42: await newSession(s, nu), new: '1' });
     }
 
     // search and public profiles work without an account
@@ -125,12 +176,21 @@ export default async (req) => {
       const { blobs } = await s.list({ prefix: 'gifts/' + me.id + '/' });
       const gifts = (await Promise.all(blobs.slice(0, MAX_GIFTS).map((b) => s.get(b.key, { type: 'json' })))).filter(Boolean);
       me.seen = Date.now(); delete me._tok; await putUser(s, me);
-      return json({ me: pub(me), friends: await load(me.friends), reqIn: await load(me.reqIn), reqOut: await load(me.reqOut), gifts });
+      return json({ me: { ...pub(me), hasPass: !!me.hash }, friends: await load(me.friends), reqIn: await load(me.reqIn), reqOut: await load(me.reqOut), gifts });
     }
     if (path === 'me' && M === 'POST') {
       if ('bio' in body) me.bio = clip(String(body.bio).replace(/[\u0000-\u001f]/g, ' '), 140);
-      if ('login42' in body) {
+      if ('newPass' in body && body.newPass) {
+        const np = String(body.newPass);
+        if (np.length < 6) return fail('Mot de passe : au moins 6 caractères');
+        if (me.hash && !checkPass(String(body.oldPass || ''), me)) return fail('Ancien mot de passe incorrect');
+        Object.assign(me, hashPass(np));
+      }
+      if ('login42' in body && low(body.login42) !== (me.login42 || '')) {
         const l42 = low(body.login42);
+        if (ft42On() && l42) return fail('Utilise le bouton « Lier mon compte 42 »');
+        if (!l42 && me.v42 && !me.hash) return fail('Ajoute d’abord un mot de passe, sinon tu ne pourras plus te connecter');
+        me.v42 = false; // a typed login is not verified
         if (l42 && !L42_RE.test(l42)) return fail('Login 42 : 2 à 20 caractères, lettres, chiffres ou -');
         if (l42 && l42 !== me.login42) { const owner = await s.get('l42/' + l42); if (owner && owner !== me.id) return fail('Ce login 42 est déjà lié à un autre compte'); }
         if (me.login42 && me.login42 !== l42) await s.delete('l42/' + me.login42);
@@ -138,7 +198,7 @@ export default async (req) => {
         if (l42) await s.set('l42/' + l42, me.id);
       }
       delete me._tok; await putUser(s, me);
-      return json({ me: pub(me) });
+      return json({ me: { ...pub(me), hasPass: !!me.hash } });
     }
 
     // ------------------------------------------------------------ cloud save

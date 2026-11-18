@@ -3,6 +3,18 @@
 const TOK_KEY = 'aquarium.ascii.tok';
 const NET = { tok: null, me: null, friends: [], reqIn: [], reqOut: [], gifts: [], results: null, q: '', busy: false };
 try { NET.tok = localStorage.getItem(TOK_KEY); } catch {}
+// is the real 42 sign-in set up on the server? (then the 42 buttons show, the typed login field hides)
+fetch('/api/config').then((r) => r.json()).then((c) => { NET.oauth42 = !!c.oauth42; document.documentElement.classList.toggle('has42', NET.oauth42); }).catch(() => {});
+async function start42(mode, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Ouverture de 42…'; }
+  try { if (G) { save(); if (mode === 'link') await upload(true); } const r = await api('42/start', 'POST', { mode }); location.href = r.url; }
+  catch (e) { if (btn) { btn.disabled = false; btn.innerHTML = '<b class="m42">42</b> Réessayer'; } log?.(e.message); }
+}
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-42]'); if (b) start42(b.dataset['42'], b);
+  if (ev.target.closest('#unlink42')) confirmBox('Délier ton compte 42 ?', 'Tu pourras toujours te connecter avec ton pseudo et ton mot de passe.', 'Délier', async () => { try { const r = await api('me', 'POST', { login42: '' }); NET.me = r.me; profData = r.me; log('Compte 42 délié'); renderProfile(); } catch (e) { log(e.message); } });
+});
+const b42 = (u) => u.login42 ? `<a class="b42" href="https://profile.intra.42.fr/users/${encodeURIComponent(u.login42)}" target="_blank" rel="noopener">42 · ${esc(u.login42)}${u.v42 ? ' ✓' : ''}</a>` : '';
 
 async function api(path, method = 'GET', body) {
   const r = await fetch('/api/' + path, { method, headers: { 'content-type': 'application/json', ...(NET.tok ? { authorization: 'Bearer ' + NET.tok } : {}) }, body: body ? JSON.stringify(body) : undefined });
@@ -75,10 +87,13 @@ function authForm(su) {
     <form class="form auth-f">
       <label>${su ? 'Pseudo' : 'Pseudo ou login 42'}<input type="text" name="name" autocomplete="username" maxlength="20" required placeholder="${su ? 'ex : mimi' : ''}" autocapitalize="off" spellcheck="false"></label>
       <label>Mot de passe<input type="password" name="pass" autocomplete="${su ? 'new-password' : 'current-password'}" minlength="6" required></label>
-      ${su ? `<label>Login 42 <small>(optionnel · si tu es à 42)</small><input type="text" name="login42" maxlength="20" placeholder="ex : jdupont" autocapitalize="off" spellcheck="false"></label>` : ''}
+      ${su ? `<label class="no42">Login 42 <small>(optionnel · si tu es à 42)</small><input type="text" name="login42" maxlength="20" placeholder="ex : jdupont" autocapitalize="off" spellcheck="false"></label>` : ''}
       <p class="err"></p>
       <div class="acts">${'<!--x-->'}<button class="btn pink" id="auth-go">${su ? 'Créer mon compte' : 'Connexion'}</button></div>
-    </form>`;
+    </form>
+    <div class="or42 only42"><span>ou</span></div>
+    <button type="button" class="btn btn42 only42" data-42="login"><b class="m42">42</b> Continuer avec 42</button>
+    <p class="hint42 only42">${su ? 'Ton compte est créé avec ton login 42. Pas de mot de passe à retenir.' : 'Si ton compte est lié à 42.'}</p>`;
 }
 function bindAuth(root, su, again) {
   root.querySelectorAll('[data-am]').forEach((b) => (b.onclick = () => again(b.dataset.am)));
@@ -299,7 +314,7 @@ function renderProfile() {
     <button class="btn small" data-back>← Ami·es</button>
     <div class="phead"><canvas id="p-av"></canvas><div class="pinfo">
       <h1>${esc(u.name)}</h1>
-      <div class="row">${u.login42 ? `<a class="b42" href="https://profile.intra.42.fr/users/${encodeURIComponent(u.login42)}" target="_blank" rel="noopener">42 · ${esc(u.login42)}</a>` : ''}<span class="meta">membre depuis ${new Date(u.since).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })} · vu·e ${ago(u.seen)}</span></div>
+      <div class="row">${b42(u)}<span class="meta">membre depuis ${new Date(u.since).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })} · vu·e ${ago(u.seen)}</span></div>
       ${u.bio ? `<p class="bio">${esc(u.bio)}</p>` : mine ? '<p class="bio dim">Ajoute une petite bio plus bas</p>' : ''}
       <div class="row">${actions}</div></div></div>
     <div class="ptiles">
@@ -317,8 +332,18 @@ function renderProfile() {
     ${mine ? `<h2>Modifier mon profil</h2>
       <form id="p-edit" class="form wide">
         <label>Bio<input type="text" name="bio" maxlength="140" value="${esc(u.bio)}" placeholder="ex : collectionneuse de poissons glitchés"></label>
-        <label>Login 42 <small>(si tu es à 42 : tes potes pourront te trouver avec)</small><input type="text" name="login42" maxlength="20" value="${esc(u.login42 || '')}" placeholder="ex : jdupont" autocapitalize="off" spellcheck="false"></label>
+        <label class="no42">Login 42 <small>(si tu es à 42 : tes potes pourront te trouver avec)</small><input type="text" name="login42" maxlength="20" value="${esc(u.login42 || '')}" placeholder="ex : jdupont" autocapitalize="off" spellcheck="false"></label>
         <p class="err" id="p-err"></p><div class="row"><button class="btn pink">Enregistrer</button></div></form>
+      <div class="l42box only42">${u.login42 && u.v42
+        ? `<p><b class="m42">42</b> Compte 42 lié : <b>${esc(u.login42)}</b> ✓<br><small>Tu peux te connecter avec « Continuer avec 42 », et tes potes te trouvent avec ton login.</small></p>${NET.me.hasPass ? '<button class="btn small" id="unlink42">Délier</button>' : '<small>Pour le délier, ajoute d’abord un mot de passe ci-dessous.</small>'}`
+        : `<p><b class="m42">42</b> Tu es à 42 ? Lie ton compte pour te connecter avec 42 et que tes potes te trouvent avec ton login.</p><button class="btn btn42" data-42="link"><b class="m42">42</b> Lier mon compte 42</button>`}</div>
+      <h2>${NET.me.hasPass ? 'Changer mon mot de passe' : 'Ajouter un mot de passe'}</h2>
+      <p class="sub">${NET.me.hasPass ? 'Pour te connecter avec ton pseudo.' : `Ton compte se connecte avec 42. Avec un mot de passe, tu pourras aussi te connecter avec ton pseudo <b>${esc(u.name)}</b>.`}</p>
+      <form id="p-pass" class="form wide">
+        ${NET.me.hasPass ? '<label>Mot de passe actuel<input type="password" name="oldPass" autocomplete="current-password" required></label>' : ''}
+        <input type="text" name="username" value="${esc(u.name)}" autocomplete="username" hidden>
+        <label>Nouveau mot de passe<input type="password" name="newPass" autocomplete="new-password" minlength="6" required></label>
+        <p class="err" id="pp-err"></p><div class="row"><button class="btn">Enregistrer le mot de passe</button></div></form>
       <h2>Choisir ma vitrine</h2><p class="sub">Touche jusqu’à 6 poissons à montrer (sinon on prend les plus précieux).</p>
       <div class="pickfish wide">${G.fish.map((f) => `<button data-pin="${f.id}" class="${(G.showcase || []).includes(f.id) ? 'on' : ''}"><canvas data-paint="${f.id}"></canvas><b>${esc(f.name)}</b><small>${esc(spName(f))}</small></button>`).join('') || '<p class="sub">Pas encore de poissons.</p>'}</div>
       <p style="margin-top:28px"><button class="btn" id="logout">Me déconnecter</button></p>` : ''}
@@ -350,6 +375,12 @@ $('#v-profile').addEventListener('click', async (ev) => {
   }
 });
 $('#v-profile').addEventListener('submit', async (ev) => {
+  if (ev.target.id === 'p-pass') {
+    ev.preventDefault(); const fd = Object.fromEntries(new FormData(ev.target)); delete fd.username;
+    try { const r = await api('me', 'POST', fd); NET.me = r.me; profData = r.me; log('Mot de passe enregistré'); renderProfile(); }
+    catch (e) { $('#pp-err').textContent = e.message; }
+    return;
+  }
   if (ev.target.id !== 'p-edit') return; ev.preventDefault();
   const fd = Object.fromEntries(new FormData(ev.target));
   try { const r = await api('me', 'POST', fd); NET.me = r.me; profData = r.me; log('Profil enregistré'); renderProfile(); meChip(); }
@@ -366,7 +397,9 @@ let pendingInvite = null;
 })();
 if ($('#land-auth')) window.landingReady();
 meChip();
-syncAtStart();
+if (H42 && H42.tok) afterLogin(H42.isNew).catch(() => syncAtStart()); else syncAtStart();
+if (H42 && H42.err) setTimeout(() => { openModal(`<h3>Connexion 42</h3><p>${esc(H42.err)}</p><div class="acts"><button class="btn pink" id="m-x">OK</button></div>`); $('#m-x').onclick = closeModal; }, 400);
+if (H42 && H42.linked) refreshMe().then(() => { meChip(); log(`Compte 42 lié : ${H42.linked} ✓`); if (NET.me) openProfile(NET.me.id); });
 
 // ---------------------------------------------------------------- referral ("parrainage")
 const REF_DAYS = 7;
