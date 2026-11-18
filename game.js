@@ -10,7 +10,7 @@ const now = () => Date.now();
 function hashStr(s) { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; }
 function srand(seed) { let s = (seed % 2147483646) + 1; return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; }; }
 const MONO = 'ui-monospace, "SF Mono", Menlo, monospace';
-const UI = 'Nunito, ui-rounded, system-ui, sans-serif';
+const UI = '"IBM Plex Sans", system-ui, sans-serif';
 
 // each kind of tank: price in the shop and its shape (width / height)
 const TANK_INFO = { bocal: { price: 250, aspect: 1 }, terminal: { price: 600, aspect: 1.3 }, recif: { price: 1100, aspect: 1.6 }, abysse: { price: 2200, aspect: 0.85 } };
