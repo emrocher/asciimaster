@@ -197,6 +197,18 @@ function waterClip(c, g) {
 
 // ---------------------------------------------------------------- runtime state of each tank
 const RT = new Map(), live = new Map();
+// how rare fish show off in the water
+const AURA = {
+  E: { r: 1.0, a: 0.13, sp: 2, spark: 1.2, chars: ['·', '+'] },
+  L: { r: 1.25, a: 0.26, sp: 2.6, spark: 5, chars: ['✦', '·', '+', '*'] },
+  M: { r: 1.55, a: 0.36, sp: 3.2, spark: 12, chars: ['✦', '✧', '*', '·', '+', '★'] },
+};
+function rareHue(f, sp, t) {
+  if (sp.r === 'M' || ['rainbow', 'holo'].includes(sp.fx) || f.mut === 'arc' || f.mut === 'holo') return (t * 50 + f.seed * 60) % 360;
+  if (sp.fx === 'gold' || f.mut === 'dore') return 45;
+  if (sp.fx === 'fire') return 20;
+  return ((sp.h1 + (f.jit || 0) + (f.alt ? 180 : 0)) % 360 + 360) % 360;
+}
 function rt(T) { let r = RT.get(T.id); if (!r) { r = { pellets: [], bubbles: [], bugs: [], sparks: [], plankton: [], scene: null, water: 0 }; RT.set(T.id, r); } return r; }
 function fishBase(T) { const g = geo(T.type); return Math.min(g.Rin * 2 * 0.31, (g.sand - g.surf) * 0.62); }
 function fishSize(f, T) {
@@ -312,7 +324,12 @@ function stepTank(T, dt, t) {
   if (Math.random() < dt * (T.type === 'abysse' ? 0.8 : 1.6)) { const x = g.cx + (Math.random() - 0.5) * chord(g, g.sand) * 1.6; R.bubbles.push({ x, y: g.sand, vy: rnd(40, 90), r: rnd(3, 9) }); }
   for (const p of R.bubbles) { p.y -= p.vy * dt; p.x += Math.sin(t * 2 + p.y * 0.03) * 0.4; }
   R.bubbles = R.bubbles.filter((p) => p.y > g.surf + 4);
-  for (const s of R.sparks) { s.life -= dt; s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 40 * dt; }
+  for (const f of list) { // rare fish leave sparkles behind them
+    const sp = SPECIES_BY_ID[f.sp], A = AURA[sp.r]; if (!A || !A.spark) continue;
+    if (Math.random() < dt * A.spark) { const L = liveOf(f, T), S = fishSize(f, T), [hx, hy] = ext(f, S), back = -Math.sign(L.dir || 1);
+      const tail = Math.random() < 0.6; R.sparks.push({ x: L.x + (tail ? back * hx * rnd(0.5, 1) : rnd(-hx, hx) * 0.7), y: L.y + rnd(-hy, hy) * 0.6, vx: back * rnd(10, 40), vy: rnd(-25, -5), life: rnd(0.8, 1.8), ch: pick(A.chars), h: rareHue(f, sp, t) + rnd(-20, 20), float: true }); }
+  }
+  for (const s of R.sparks) { s.life -= dt; s.x += s.vx * dt; s.y += s.vy * dt; if (!s.float) s.vy += 40 * dt; }
   R.sparks = R.sparks.filter((s) => s.life > 0);
   while (R.plankton.length < 34) { const p = randIn(g, 0, 0); R.plankton.push({ x: p.x, y: p.y, s: rnd(0.3, 1), h: rnd(170, 220), ph: rnd(0, 6) }); }
   for (const p of R.plankton) { p.x += (10 * p.s + Math.sin(t * 0.5 + p.ph) * 5) * dt; if (Math.abs(p.x - g.cx) > chord(g, p.y)) p.x = g.cx - chord(g, p.y) + 2; }
@@ -480,19 +497,40 @@ function drawTankWorld(c, T, t, o) {
     drawEgg(c, e.x, e.y, 70, e, p, t);
     if (!o.mini) { c.font = `800 ${12 / k}px ${UI}`; c.textAlign = 'center'; c.fillStyle = 'rgba(255,255,255,.75)'; c.fillText(`${Math.max(0, Math.ceil((e.start + e.dur - now()) / 1000))} s`, e.x, e.y + 44); c.textAlign = 'left'; }
   }
+  // bloom: a blurred copy of the water added on top
+  if (o.glow) {
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
+    const cv0 = c.canvas, gw = Math.ceil(cv0.width / 4), gh = Math.ceil(cv0.height / 4); if (glow.width !== gw || glow.height !== gh) { glow.width = gw; glow.height = gh; } else gctx.clearRect(0, 0, gw, gh);
+    gctx.drawImage(cv0, 0, 0, glow.width, glow.height);
+    c.globalCompositeOperation = 'lighter'; c.globalAlpha = Lk.bloom ?? 0.32;
+    c.filter = 'blur(8px)'; c.drawImage(glow, 0, 0, cv0.width, cv0.height); c.filter = 'none';
+    c.restore();
+  }
   // fish
   const tick = Math.floor(t * 9), dim = clamp((T.dirt - 50) / 50, 0, 1), bug = clamp((T.dirt - 75) / 25, 0, 1);
   const fs = o.fs, cw = fs * 0.62;
   for (const f of list) { // a soft shadow behind each fish so it reads on bright water
     const L = liveOf(f, T), [hx, hy] = ext(f, fishSize(f, T));
     c.save(); c.translate(L.x, L.y); c.scale(1, hy / hx);
-    const sg2 = c.createRadialGradient(0, 0, 0, 0, 0, hx); sg2.addColorStop(0, `rgba(0,8,24,${0.3 - d * 0.1})`); sg2.addColorStop(1, 'rgba(0,8,24,0)');
+    const sg2 = c.createRadialGradient(0, 0, 0, 0, 0, hx); sg2.addColorStop(0, `rgba(0,6,18,${0.62 - d * 0.15})`); sg2.addColorStop(0.6, `rgba(0,6,18,${0.4 - d * 0.1})`); sg2.addColorStop(1, 'rgba(0,6,18,0)');
     c.fillStyle = sg2; c.fillRect(-hx, -hx, hx * 2, hx * 2); c.restore();
   }
-  c.font = `700 ${fs}px ${MONO}`; c.textBaseline = 'top';
+  for (const f of list) { // auras: épique a soft glow, légendaire a pulsing halo, mythique a big shifting one
+    const sp = SPECIES_BY_ID[f.sp], A = AURA[sp.r] || (f.mut && ['holo', 'arc', 'galaxie', 'lumi', 'dore'].includes(f.mut) ? AURA.E : null); if (!A) continue;
+    const L = liveOf(f, T), [hx] = ext(f, fishSize(f, T)), hue = rareHue(f, sp, t), pulse = 0.75 + 0.25 * Math.sin(t * A.sp + f.seed);
+    c.save(); c.globalCompositeOperation = 'lighter';
+    const ag = c.createRadialGradient(L.x, L.y, 0, L.x, L.y, hx * A.r); ag.addColorStop(0, `hsla(${hue} 100% 60% / ${A.a * pulse})`); ag.addColorStop(0.5, `hsla(${hue} 100% 55% / ${A.a * 0.4 * pulse})`); ag.addColorStop(1, `hsla(${hue} 100% 50% / 0)`);
+    c.fillStyle = ag; c.fillRect(L.x - hx * A.r, L.y - hx * A.r, hx * A.r * 2, hx * A.r * 2);
+    if (sp.r === 'M') { // light rays turning around mythical fish
+      c.translate(L.x, L.y); c.rotate(t * 0.4 + f.seed);
+      for (let i = 0; i < 6; i++) { c.rotate(Math.PI / 3); const rg = c.createLinearGradient(0, 0, hx * 1.7, 0); rg.addColorStop(0, `hsla(${(hue + i * 30) % 360} 100% 70% / ${0.16 * pulse})`); rg.addColorStop(1, 'hsla(0 0% 100% / 0)'); c.fillStyle = rg; c.beginPath(); c.moveTo(0, 0); c.lineTo(hx * 1.7, -hx * 0.12); c.lineTo(hx * 1.7, hx * 0.12); c.fill(); }
+    }
+    c.restore();
+  }
+  c.font = `800 ${fs}px ${MONO}`; c.textBaseline = 'top';
   for (const f of list) {
     const L = liveOf(f, T);
-    drawFish(c, f, L.x, L.y, fishSize(f, T), L.dir, L.ang, t, { cw, ch: fs, tick, swim: L.swim || 0, dim, bug, light: (T.type === 'abysse' || Lk.abyss) && isGlowing(f, SPECIES_BY_ID[f.sp]) ? 1.15 : 0 });
+    drawFish(c, f, L.x, L.y, fishSize(f, T), L.dir, L.ang, t, { cw, ch: fs, tick, swim: L.swim || 0, dim, bug, vivid: true, light: (T.type === 'abysse' || Lk.abyss) && isGlowing(f, SPECIES_BY_ID[f.sp]) ? 1.15 : 0 });
   }
   // pellets
   c.font = `800 ${o.mini ? 26 : 12 / k}px ${MONO}`;
@@ -513,7 +551,7 @@ function drawTankWorld(c, T, t, o) {
   for (const b of R.bubbles) { c.strokeStyle = 'rgba(210,240,255,.55)'; c.lineWidth = 2; c.beginPath(); c.arc(b.x, b.y, b.r, 0, 7); c.stroke(); c.fillStyle = 'rgba(255,255,255,.5)'; c.beginPath(); c.arc(b.x - b.r * 0.35, b.y - b.r * 0.35, b.r * 0.25, 0, 7); c.fill(); }
   // sparks
   c.font = `800 ${o.mini ? 30 : 13 / k}px ${UI}`;
-  for (const s of R.sparks) { c.fillStyle = `hsla(${s.h} 90% 72% / ${clamp(s.life, 0, 1)})`; c.fillText(s.ch, s.x, s.y); }
+  for (const s of R.sparks) { c.fillStyle = `hsla(${s.h} 95% ${s.float ? 78 : 72}% / ${clamp(s.life, 0, 1)})`; if (s.float) { c.shadowColor = `hsl(${s.h} 100% 60%)`; c.shadowBlur = 8; } c.fillText(s.ch, s.x, s.y); c.shadowBlur = 0; }
   // the bugs (dirty water)
   c.font = `700 ${o.mini ? 26 : 11 / k}px ${MONO}`;
   for (const b of R.bugs) { c.fillStyle = `hsla(${b.h} 90% 62% / ${0.4 + d * 0.5})`; c.fillText(Math.random() < 0.02 ? b.txt.replace(/./g, (ch) => (Math.random() < 0.3 ? '#' : ch)) : b.txt, b.x, b.y); }
@@ -524,15 +562,6 @@ function drawTankWorld(c, T, t, o) {
     const kk = 1 - R.water / 1.8, y0 = kk < 0.5 ? g.surf + kk * 2 * (g.bot - g.surf) : g.bot - (kk - 0.5) * 2 * (g.bot - g.surf);
     const wg = c.createLinearGradient(0, y0 - 40, 0, y0 + 20); wg.addColorStop(0, 'rgba(120,230,255,0)'); wg.addColorStop(1, 'rgba(120,230,255,.45)');
     c.fillStyle = wg; c.fillRect(0, y0 - 40, g.w, 60); c.fillStyle = 'rgba(120,230,255,.1)'; c.fillRect(0, y0, g.w, g.bot - y0);
-  }
-  // bloom: a blurred copy of the water added on top
-  if (o.glow) {
-    c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
-    const cv0 = c.canvas, gw = Math.ceil(cv0.width / 4), gh = Math.ceil(cv0.height / 4); if (glow.width !== gw || glow.height !== gh) { glow.width = gw; glow.height = gh; } else gctx.clearRect(0, 0, gw, gh);
-    gctx.drawImage(cv0, 0, 0, glow.width, glow.height);
-    c.globalCompositeOperation = 'lighter'; c.globalAlpha = Lk.bloom ?? 0.32;
-    c.filter = 'blur(8px)'; c.drawImage(glow, 0, 0, cv0.width, cv0.height); c.filter = 'none';
-    c.restore();
   }
   // darker toward the edges of the water
   if (g.kind === 'bowl') { const vg = c.createRadialGradient(g.cx, g.cy, g.Rin * 0.6, g.cx, g.cy, g.Rin); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,10,25,.35)'); c.fillStyle = vg; c.fillRect(0, 0, g.w, g.h); }
@@ -1366,8 +1395,12 @@ function renderCodex() {
   $('#v-codex').innerHTML = `<div>
     <h2>Mon journal de collection</h2>
     <p class="sub">${new Set(G.wall.map((p) => p.sp)).size} espèce${new Set(G.wall.map((p) => p.sp)).size > 1 ? 's' : ''} en photo sur ${SPECIES.length} · ${w.length} photo${w.length > 1 ? 's' : ''} · ${G.sold} vendu${G.sold > 1 ? 's' : ''} · ${fmt(G.earned)} octets gagnés</p>
-    <div id="journal">${bookHTML()}</div></div>`;
+    <div id="journal">${bookHTML()}</div>
+    <h2 style="margin-top:34px">Mutations possibles · ${Object.keys(MUTATIONS).length}</h2>
+    <p class="sub">N’importe quelle espèce peut naître avec une mutation (et parfois en variante de couleur, ${Math.round(ALT_CHANCE * 100)} % de chance). Elles font grimper sa valeur.</p>
+    <div class="muts">${Object.entries(MUTATIONS).sort((a, b) => b[1].chance - a[1].chance).map(([k, m]) => `<div class="mut"><canvas data-mut="${k}"></canvas><b style="color:${m.color}">${m.name}</b><small>${(m.chance * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} % de chance · valeur ×${String(m.value).replace('.', ',')}</small></div>`).join('')}</div></div>`;
   paintBook();
+  requestAnimationFrame(() => document.querySelectorAll('#v-codex [data-mut]').forEach((c) => paintFish(c, { sp: (SPECIES.find((x) => x.name === 'putchar') || SPECIES[0]).id, mut: c.dataset.mut, jit: 0, seed: 2, size: 1, growth: 1 })));
 }
 $('#v-codex').onclick = (ev) => bookClick(ev);
 function paintAll(root, find, opts = {}) {

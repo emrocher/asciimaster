@@ -294,6 +294,7 @@ function drawFish(ctx, f, x, y, S, dir, ang, t, o) {
         if (o.dim) sat *= 1 - o.dim * 0.7;
         if (o.light) l = Math.min(95, l * o.light);
         if (pixel) l *= 0.7;
+        if (o.vivid && sat > 18) { sat = Math.max(sat, 78); l = Math.min(88, l * 1.1 + 7); }
         const hh = ((col[0] % 360) + 360) % 360 | 0, key = hh * 1000000 + (sat | 0) * 1000 + (l | 0);
         let st = COLC.get(key); if (!st) { st = `hsl(${hh} ${sat | 0}% ${l | 0}%)`; if (COLC.size > 60000) COLC.clear(); COLC.set(key, st); }
         ctx.fillStyle = st;
