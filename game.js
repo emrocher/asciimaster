@@ -756,7 +756,7 @@ function roomLayout() {
   return { desk, slots, shelves, floorY, dresserTop };
 }
 function drawRoom(t) {
-  if (roomNow().scene === 'matrix') return drawServerRoom(t);
+  const term = roomNow().scene === 'matrix'; setRoomHint(term); if (term) return drawServerRoom(t);
   const c = rctx, dpr = DPR_R(), w = RW, h = RH; if (!w) return;
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   const L = roomLayout(), FY = L.floorY, vp = { x: w / 2, y: FY - (h - FY) * 1.6 };
@@ -1083,7 +1083,7 @@ $('#room-wall').onclick = (ev) => {
   const b = ev.target.closest('[data-ropt]'); if (!b || b.disabled) return;
   const id = b.dataset.ropt, o = ROOM_OPTS[roomCat].opts[id], key = roomCat + ':' + id;
   if (o.price && !G.owned.includes(key)) { if (G.octets < o.price) return; G.octets -= o.price; G.owned.push(key); log(`Acheté pour ta chambre : ${o.name}`); }
-  G.room[roomCat] = id; save(); hud(); renderRoom();
+  G.room[roomCat] = id; save(); hud(); renderRoom(); if (roomCat === 'scene') HINT_MODE = null;
   $('#v-room').scrollTo({ top: 0, behavior: 'smooth' });
 };
 $('#v-fish').onclick = (ev) => {
@@ -1263,12 +1263,13 @@ $('#v-friends').onclick = (ev) => {
 
 let roomCat = 'scene';
 function renderRoom() {
+  const scene = G.room.scene === 'matrix' ? 'matrix' : 'chambre', cats = Object.entries(ROOM_OPTS).filter(([k, C]) => k === 'scene' || (C.for || 'chambre') === scene);
+  if (!cats.some(([k]) => k === roomCat)) roomCat = 'scene';
   const w = [...G.wall].reverse(), cat = ROOM_OPTS[roomCat];
   $('#room-wall').innerHTML = `
-    <h2>Personnaliser ma chambre</h2>
-    <p class="sub">Change les murs, la vue, le sol… Ce que tu achètes reste à toi pour toujours.</p>
-    <div class="pills">${Object.entries(ROOM_OPTS).map(([k, C]) => `<button class="pill ${k === roomCat ? 'on' : ''}" data-rcat="${k}">${C.label}</button>`).join('')}</div>
-    ${G.room.scene === 'matrix' && roomCat !== 'scene' ? '<p class="sub">Ces options changent la chambre cosy. Tu es en ce moment dans la salle serveur (onglet Décor).</p>' : ''}
+    <h2>${scene === 'matrix' ? 'Personnaliser mon terminal' : 'Personnaliser ma chambre'}</h2>
+    <p class="sub">${scene === 'matrix' ? 'Couleur, fond, style des fenêtres… Déplace et agrandis les fenêtres directement dessus.' : 'Change les murs, la vue, le sol…'} Ce que tu achètes reste à toi pour toujours.${scene === 'matrix' ? ' <button class="linkbtn" id="term-reset">Remettre les fenêtres en place</button>' : ''}</p>
+    <div class="pills">${cats.map(([k, C]) => `<button class="pill ${k === roomCat ? 'on' : ''}" data-rcat="${k}">${C.label}</button>`).join('')}</div>
     <div class="opts">${Object.entries(cat.opts).map(([id, o]) => { const own = !o.price || G.owned.includes(roomCat + ':' + id), on = G.room[roomCat] === id; return `
       <button class="opt ${on ? 'on' : ''}" data-ropt="${id}" ${!own && G.octets < o.price ? 'disabled' : ''}><span class="sw" style="background:${o.sw}"></span><b>${esc(o.name)}</b><small>${on ? 'Choisi ✓' : own ? 'Choisir' : fmt(o.price) + ' octets'}</small></button>`; }).join('')}</div>
     <h2 style="margin-top:34px">Mon mur de photos</h2>

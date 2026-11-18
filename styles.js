@@ -68,7 +68,7 @@ function drawParticles(c, g, Lk, t, mini) {
 const ROOM_OPTS = {
   scene: { label: 'Décor', opts: {
     chambre: { name: 'Chambre cosy', price: 0, sw: 'linear-gradient(#3d2c58 60%,#5a3d2b 60%)' },
-    matrix:  { name: 'Salle serveur Matrix', price: 0, sw: 'repeating-linear-gradient(90deg,rgba(0,255,90,.55) 0 2px,transparent 2px 9px),#020a04' },
+    matrix:  { name: 'Terminal Matrix', price: 0, sw: 'repeating-linear-gradient(90deg,rgba(0,255,90,.55) 0 2px,transparent 2px 9px),#020a04' },
   } },
   wall: { label: 'Murs', opts: {
     violet: { name: 'Violet nuit', price: 0, sw: 'linear-gradient(#2c2145,#3d2c58)', c: ['#2c2145', '#3d2c58'], pat: 'stripes' },
@@ -118,7 +118,34 @@ const ROOM_OPTS = {
     aucun: { name: 'Pas de tapis', price: 0, sw: 'linear-gradient(#333,#222)', col: null },
   } },
 };
-const ROOM_DEFAULT = { scene: 'chambre', wall: 'violet', window: 'nuit', floor: 'parquet', lights: 'multi', furniture: 'bois', rug: 'rose' };
+// the terminal scene has its own options (for: 'matrix'); the others only change the bedroom
+Object.assign(ROOM_OPTS, {
+  tTheme: { label: 'Couleur', for: 'matrix', opts: {
+    vert:   { name: 'Vert Matrix', price: 0, sw: 'linear-gradient(135deg,#020a04 55%,rgb(0,255,90) 55%)' },
+    ambre:  { name: 'Ambre rétro', price: 200, sw: 'linear-gradient(135deg,#0a0600 55%,rgb(255,176,0) 55%)' },
+    cyan:   { name: 'Cyan', price: 200, sw: 'linear-gradient(135deg,#00070b 55%,rgb(0,220,255) 55%)' },
+    blanc:  { name: 'Blanc', price: 200, sw: 'linear-gradient(135deg,#08090b 55%,rgb(225,230,238) 55%)' },
+    rose:   { name: 'Rose néon', price: 300, sw: 'linear-gradient(135deg,#0b0309 55%,rgb(255,111,177) 55%)' },
+    violet: { name: 'Violet', price: 300, sw: 'linear-gradient(135deg,#06030c 55%,rgb(176,120,255) 55%)' },
+  } },
+  tBg: { label: 'Fond', for: 'matrix', opts: {
+    pluie:   { name: 'Pluie de code', price: 0, sw: 'repeating-linear-gradient(90deg,rgba(0,255,90,.55) 0 2px,transparent 2px 9px),#020a04' },
+    uni:     { name: 'Uni pointillé', price: 0, sw: 'radial-gradient(circle,rgba(0,255,90,.5) 0 1px,transparent 1.5px) 0 0/8px 8px,#020604' },
+    grille:  { name: 'Horizon rétro', price: 400, sw: 'linear-gradient(#020604 45%,#3a8f5a 45%,#3a8f5a 48%,#000 48%)' },
+    etoiles: { name: 'Hyper-espace', price: 500, sw: 'radial-gradient(circle at 30% 40%,#fff 0 1px,transparent 2px),radial-gradient(circle at 70% 60%,#9fffc0 0 1px,transparent 2px),#01030a' },
+  } },
+  tWin: { label: 'Fenêtres', for: 'matrix', opts: {
+    mac:   { name: 'Pastilles', price: 0, sw: 'radial-gradient(circle at 20% 25%,#ff5f57 0 3px,transparent 4px),radial-gradient(circle at 45% 25%,#febc2e 0 3px,transparent 4px),radial-gradient(circle at 70% 25%,#28c840 0 3px,transparent 4px),linear-gradient(#2b2d33 45%,#0a0b0d 45%)' },
+    tmux:  { name: 'tmux', price: 200, sw: 'linear-gradient(#00ff5a 35%,#000 35%)' },
+    retro: { name: 'Rétro double trait', price: 300, sw: 'linear-gradient(#000,#000) center/64% 56% no-repeat,repeating-linear-gradient(0deg,#00ff5a 0 2px,#000 2px 4px)' },
+  } },
+  tFx: { label: 'Écran', for: 'matrix', opts: {
+    crt:   { name: 'Cathodique', price: 0, sw: 'repeating-linear-gradient(#0a2 0 2px,#031 2px 4px)' },
+    net:   { name: 'Net', price: 0, sw: '#062' },
+    vieux: { name: 'Vieil écran', price: 300, sw: 'radial-gradient(circle,#0c4 20%,#000 85%)' },
+  } },
+});
+const ROOM_DEFAULT = { tTheme: 'vert', tBg: 'pluie', tWin: 'mac', tFx: 'crt', scene: 'chambre', wall: 'violet', window: 'nuit', floor: 'parquet', lights: 'multi', furniture: 'bois', rug: 'rose' };
 let ROOM_PREVIEW = null; // used by the first-visit room picker, before a game exists
 const roomNow = () => ROOM_PREVIEW || (G && G.room) || ROOM_DEFAULT;
 function roomOpt(cat) { const id = roomNow()[cat] || ROOM_DEFAULT[cat]; return ROOM_OPTS[cat].opts[id] || ROOM_OPTS[cat].opts[ROOM_DEFAULT[cat]]; }
