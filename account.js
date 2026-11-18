@@ -63,7 +63,7 @@ async function syncAtStart() {
   if (!NET.tok) return;
   try {
     const [m, sv] = await Promise.all([api('me'), api('save')]);
-    Object.assign(NET, m); meChip();
+    Object.assign(NET, m); meChip(); if (G) await claimOctets();
     let again = false; try { again = sessionStorage.getItem('aq.synced'); sessionStorage.removeItem('aq.synced'); } catch {}
     if (sv.save && migrate(JSON.parse(JSON.stringify(sv.save))) && (!G || (sv.save.last || 0) > (G.last || 0) + 15000) && !again) { useServerSave(sv.save); return; }
     if (!BOOTED) { if (G) enterGame(); else startOnboard(); return; }
@@ -236,7 +236,16 @@ $('#v-friends').addEventListener('click', (ev) => {
 });
 
 function flashMsg(m) { log(m); }
-async function refreshMe() { try { Object.assign(NET, await api('me')); } catch {} }
+async function refreshMe() { try { Object.assign(NET, await api('me')); await claimOctets(); } catch {} }
+// octets coming back from auctions (sold, or outbid) are added right away
+async function claimOctets() {
+  if (!G) return; // no game loaded yet: keep them on the server for later
+  for (const g of NET.gifts.filter((x) => x.type === 'octets')) {
+    try { const r = await api('gift/claim', 'POST', { id: g.id }); const n = Math.max(0, Math.round(+r.gift.amount || 0)); G.octets += n; log(`+${fmt(n)} octets · ${r.gift.msg || 'enchères'}`); typeof sfx === 'function' && sfx('coin'); } catch {}
+  }
+  NET.gifts = NET.gifts.filter((x) => x.type !== 'octets');
+  if (G) { save(); hud(); }
+}
 async function addFriend(id) {
   if (!logged()) return authBox('signup', 'Crée un compte (ou connecte-toi) pour ajouter des ami·es.');
   try { const r = await api('friends/add', 'POST', { to: id }); log(r.status === 'friends' ? 'Vous êtes ami·es !' : 'Demande d’ami·e envoyée'); await refreshMe(); rerender(); } catch (e) { log(e.message); }

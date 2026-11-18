@@ -248,8 +248,17 @@ function stepTank(T, dt, t) {
     E.push([hx, hy, S]);
     let target = null, best = Infinity;
     if (T.dirt < 90) for (const p of R.pellets) { const d = Math.hypot(p.x - L.x, p.y - L.y); if (d < best) { best = d; target = p; } }
-    let tx, ty, speed;
-    if (target) { const side = Math.sign(target.x - L.x) || 1; tx = target.x - side * mouthOff(f, S); ty = target.y; speed = 2.6; }
+    let tx, ty, speed, side = 0;
+    // turn around only when the grain is clearly behind; a grain over the body changes nothing, the fish just lines its mouth up
+    if (target) {
+      const dx = target.x - L.x, mo = mouthOff(f, S);
+      if (L.fp !== target) { L.fp = target; L.fs = Math.abs(dx) > hx * 0.75 ? Math.sign(dx) : (Math.sign(L.dir) || 1); L.fd = Infinity; L.ft = now(); }
+      else if (Math.abs(dx) > hx * 0.75 && Math.sign(dx) !== L.fs) { L.fs = Math.sign(dx); L.fd = Infinity; L.ft = now(); }
+      // still not closer after a while (another fish in the way): one clean U-turn
+      const md = Math.hypot(target.x - (L.x + L.fs * mo), target.y - L.y);
+      if (md < L.fd - 4) { L.fd = md; L.ft = now(); } else if (now() - L.ft > 1800) { L.fs = -L.fs; L.fd = Infinity; L.ft = now(); }
+      side = L.fs; tx = target.x - side * mo; ty = target.y; speed = 2.6;
+    }
     else if (ptrOn) { const a = i * 2.4 + t * 0.35, rad = i ? 60 + i * 40 : 0; tx = ptr.x + Math.cos(a) * rad * 1.4; ty = ptr.y + Math.sin(a) * rad * 0.6; speed = 1.8; }
     else {
       if (now() > L.until || Math.hypot(L.tx - L.x, L.ty - L.y) < 30) { const p = randIn(g, hx, hy); L.tx = p.x; L.ty = p.y; L.until = now() + rnd(3000, 8000); }
@@ -261,12 +270,12 @@ function stepTank(T, dt, t) {
     const v = Math.hypot(L.vx, L.vy), maxV = (60 + S * 0.55) * speed;
     if (v > maxV) { L.vx *= maxV / v; L.vy *= maxV / v; }
     L.x += L.vx * dt; L.y += L.vy * dt;
-    const wantDir = target ? Math.sign(target.x - L.x) || 1 : Math.abs(L.vx) > 5 ? Math.sign(L.vx) : 0;
+    const wantDir = target ? side : Math.abs(L.vx) > 5 ? Math.sign(L.vx) : 0;
     if (wantDir) L.dir += (wantDir - L.dir) * Math.min(1, dt * 3.2);
     const ta = clamp(Math.atan2(L.vy, Math.abs(L.vx) + 40), -0.3, 0.3);
     L.ang += (ta - L.ang) * Math.min(1, dt * 2);
     L.swim = clamp(v / maxV, 0, 1);
-    if (target) { const mx = L.x + Math.sign(L.dir) * mouthOff(f, S); if (Math.hypot(target.x - mx, target.y - L.y) < Math.max(18, S * 0.16)) { target.gone = true; eat(f, T); } }
+    if (target && Math.abs(L.dir) > 0.8) { const mo = mouthOff(f, S), mx = L.x + Math.sign(L.dir) * mo, ahead = (target.x - L.x) * Math.sign(L.dir), tol = Math.max(14, S * 0.12); if (Math.hypot(target.x - mx, target.y - L.y) < tol || (ahead > mo * 0.55 && ahead < mo + tol && Math.abs(target.y - L.y) < tol)) { target.gone = true; eat(f, T); } }
   }
   // collisions: every fish is an ellipse around its whole body, they push each other instead of overlapping
   for (let pass = 0; pass < 2; pass++) {
@@ -1190,36 +1199,6 @@ $('#v-shop').onclick = (ev) => {
   const sc0 = $('#v-shop').scrollTop; save(); hud(); renderShop(); $('#v-shop').scrollTop = sc0;
 };
 
-function renderSell() {
-  if (!G.offers || now() > G.offers.until) G.offers = makeOffers();
-  const mins = Math.max(0, Math.ceil((G.offers.until - now()) / 60e3));
-  $('#v-sell').innerHTML = `
-    <div>
-      <h2>Les collectionneurs</h2>
-      <p class="sub">Chacun a ses goûts · leurs prix changent dans ${mins} min</p>
-      <div class="cols">${COLLECTORS.map((c) => `<div class="col"><span class="av">${esc(c.avatar)}</span><div><b>${esc(c.name)}</b><p>${esc(c.line)}</p></div></div>`).join('')}</div>
-      <h2>Tes poissons</h2>
-      ${G.fish.length ? '' : '<p class="sub">Aucun poisson pour l’instant · fais éclore un œuf !</p>'}
-      <div class="grid">${G.fish.map((f) => { const sp = SPECIES_BY_ID[f.sp]; return `
-        <div class="item"><canvas data-paint="${f.id}"></canvas>
-          <div class="name">${esc(f.name)}</div><div class="meta">${esc(spName(f))} · ${stage(f.growth)}</div><div>${tagsHtml(f)}</div>
-          <div class="offers">${COLLECTORS.map((c) => { const p = Math.round(fishValue(f) * c.like(f, sp) * G.offers.mood[c.id]); return `<button class="btn" data-sell="${f.id}" data-c="${c.id}" data-p="${p}"><span>${esc(c.name)}</span><b>${fmt(p)} o</b></button>`; }).join('')}</div>
-        </div>`; }).join('')}</div>
-    </div>`;
-  paintAll('#v-sell', (id) => G.fish.find((f) => f.id === id));
-}
-$('#v-sell').onclick = (ev) => {
-  const b = ev.target.closest('[data-sell]'); if (!b) return;
-  const f = G.fish.find((x) => x.id === b.dataset.sell), c = COLLECTORS.find((x) => x.id === b.dataset.c), p = +b.dataset.p;
-  confirmBox('Vendre ?', `Vendre <b>${esc(f.name)}</b> à ${esc(c.name)} pour <b style="color:var(--gold)">${fmt(p)} octets</b> ? Sa photo reste dans ta chambre.`, 'Vendre', () => {
-    G.fish = G.fish.filter((x) => x !== f); live.delete(f.id);
-    G.octets += p; G.sold++; G.earned += p;
-    const w = G.wall.find((x) => x.id === f.id); if (w) w.status = `vendu·e à ${c.name}`;
-    log(`${f.name} vendu·e à ${c.name} : +${fmt(p)} o`);
-    if (selected === f.id) { selected = null; $('#card').hidden = true; }
-    save(); hud(); renderSell();
-  });
-};
 
 // friends: a fish travels as a code to copy and send
 const sum = (s) => { let h = 7; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h.toString(36); };
@@ -1419,7 +1398,7 @@ function go(v) {
   if (v !== 'aqua') { setMode(null); selected = null; $('#card').hidden = true; }
   if (v === 'aqua') { resize(); renderTankNav(); }
   if (v === 'room') resizeRoom();
-  ({ room: renderRoom, fish: renderFiches, shop: renderShop, sell: renderSell, friends: () => renderFriends(), codex: renderCodex, bank: renderBank, profile: () => renderProfile() })[v]?.();
+  ({ room: renderRoom, fish: renderFiches, shop: renderShop, sell: () => renderMarket(), friends: () => renderFriends(), codex: renderCodex, bank: renderBank, profile: () => renderProfile() })[v]?.();
   hud();
 }
 $('#tabs').onclick = (ev) => { const b = ev.target.closest('[data-v]'); if (b) go(b.dataset.v); };

@@ -17,6 +17,27 @@ const FT_UID = process.env.FT_UID || 'u-s4t2ud-3af0c0efd79e44e5494abd7122eab4108
 const ft42On = () => !!(FT_UID && process.env.FT_SECRET);
 const ftRedirect = (url) => process.env.FT_REDIRECT || url.origin + '/api/42/callback';
 const backTo = (url, frag) => new Response(null, { status: 302, headers: { location: url.origin + '/#' + new URLSearchParams(frag).toString(), 'cache-control': 'no-store' } });
+// what a fish is worth (same idea as fishValue in game.js), used to rank the rarest fish
+const RVAL = { C: 45, R: 150, E: 450, L: 1300, M: 3800 };
+const MUTV = { dore: 3, albinos: 1.5, melan: 1.6, lumi: 2.5, arc: 5, holo: 8, chrome: 3.5, neon: 2.8, fantome: 2.2, pixel: 2, geant: 2, galaxie: 6 };
+const worth = (f) => (RVAL[f.r] || 45) * (0.3 + 0.9 * (+f.growth || 0)) * (MUTV[f.mut] || 1) * (f.alt ? 1.4 : 1);
+const AUC_HOURS = [1, 6, 24], AUC_MAX = 3, AUC_SNIPE = 2 * 60e3;
+const giftKey = (to) => `gifts/${to}/${randomBytes(8).toString('hex')}`;
+async function sendGift(s, to, g) { const key = giftKey(to); g.id = key.split('/').pop(); g.at = Date.now(); await s.setJSON(key, g); }
+// close the auctions whose time is up: fish to the winner, octets to the seller, or the fish back home
+async function settleAuctions(s) {
+  const { blobs } = await s.list({ prefix: 'auctions/' }), live = [];
+  for (const b of blobs) {
+    const a = await s.get(b.key, { type: 'json' }); if (!a) continue;
+    if (a.end > Date.now()) { live.push(a); continue; }
+    await s.delete(b.key);
+    if (a.bid) {
+      await sendGift(s, a.bid.by, { from: a.sellerName, auction: true, msg: `Gagné aux enchères pour ${a.bid.amount} octets !`, fish: a.fish });
+      await sendGift(s, a.seller, { type: 'octets', from: a.bid.name, auction: true, amount: a.bid.amount, msg: `${a.fish.name} vendu·e aux enchères à ${a.bid.name}` });
+    } else await sendGift(s, a.seller, { from: 'Enchères', auction: true, msg: `Personne n’a enchéri, ${a.fish.name} te revient.`, fish: a.fish });
+  }
+  return live.sort((x, y) => x.end - y.end);
+}
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 const fail = (msg, status = 400) => json({ error: msg }, status);
 const low = (s) => String(s || '').trim().toLowerCase();
@@ -157,6 +178,21 @@ export default async (req) => {
       for (const id of [...ids].slice(0, 15)) { const u = await getUser(s, id); if (u) res.push(card(u)); }
       return json({ results: res });
     }
+    if (path === 'rarest' && M === 'GET') {
+      const cached = await s.get('cache/rarest', { type: 'json' });
+      if (cached && cached.at > Date.now() - 2 * 60e3) return json(cached);
+      const { blobs } = await s.list({ prefix: 'users/' }), all = [];
+      for (const b of blobs) {
+        const u = await s.get(b.key, { type: 'json' }); if (!u || !u.profile) continue;
+        const list = (u.profile.tanks || []).flatMap((t) => t.fish || []);
+        for (const f of (list.length ? list : u.profile.showcase || [])) all.push({ fish: f, owner: u.name, ownerId: u.id, login42: u.login42 || null, score: Math.round(worth(f)) });
+      }
+      all.sort((a, b) => b.score - a.score);
+      const out = { at: Date.now(), list: all.slice(0, 40), players: blobs.length };
+      await s.setJSON('cache/rarest', out);
+      return json(out);
+    }
+    if (path === 'auctions' && M === 'GET') return json({ list: await settleAuctions(s), now: Date.now() });
     if (path.startsWith('u/') && M === 'GET') {
       const u = await getUser(s, low(path.slice(2)));
       if (!u) return fail('Ce compte n’existe pas', 404);
@@ -169,6 +205,7 @@ export default async (req) => {
     if (path === 'logout' && M === 'POST') { await s.delete('sessions/' + me._tok); return json({ ok: true }); }
 
     if (path === 'me' && M === 'GET') {
+      await settleAuctions(s).catch(() => {});
       const load = async (ids) => (await Promise.all((ids || []).map((i) => getUser(s, i)))).filter(Boolean).map(card);
       const { blobs } = await s.list({ prefix: 'gifts/' + me.id + '/' });
       const gifts = (await Promise.all(blobs.slice(0, MAX_GIFTS).map((b) => s.get(b.key, { type: 'json' })))).filter(Boolean);
@@ -303,6 +340,29 @@ export default async (req) => {
         : { id: randomBytes(8).toString('hex'), from: me.name, at: Date.now(), msg: `Échange refusé, ${t.give.name} te revient.`, fish: t.give };
       await s.setJSON(`gifts/${t.from}/${back.id}`, back);
       return json({ trade: t });
+    }
+
+    // ------------------------------------------------------------ auctions
+    if (path === 'auction/create' && M === 'POST') {
+      const mine = (await settleAuctions(s)).filter((a) => a.seller === me.id);
+      if (mine.length >= AUC_MAX) return fail(`${AUC_MAX} enchères en cours maximum`);
+      const f = body.fish || {}, hours = AUC_HOURS.includes(+body.hours) ? +body.hours : 6, min = Math.max(1, Math.min(1e7, Math.round(+body.min || 1)));
+      const a = { id: randomBytes(8).toString('hex'), seller: me.id, sellerName: me.name, fish: { ...cleanFish(f), fed: +f.fed || 0 }, min, start: Date.now(), end: Date.now() + hours * 3600e3, bid: null, bids: 0 };
+      await s.setJSON('auctions/' + a.id, a);
+      return json({ auction: a });
+    }
+    if (path === 'auction/bid' && M === 'POST') {
+      const key = 'auctions/' + String(body.id || '').replace(/[^a-f0-9]/g, ''), a = await s.get(key, { type: 'json' });
+      if (!a || a.end < Date.now()) return fail('Cette enchère est terminée', 404);
+      if (a.seller === me.id) return fail('Tu ne peux pas enchérir sur ta propre vente');
+      if (a.bid && a.bid.by === me.id) return fail('Tu as déjà la meilleure offre');
+      const need = a.bid ? a.bid.amount + Math.max(1, Math.ceil(a.bid.amount * 0.05)) : a.min, amount = Math.round(+body.amount || 0);
+      if (amount < need) return fail(`Il faut au moins ${need} octets`);
+      if (a.bid) await sendGift(s, a.bid.by, { type: 'octets', from: me.name, auction: true, amount: a.bid.amount, msg: `${me.name} a surenchéri sur ${a.fish.name} : tes ${a.bid.amount} octets te reviennent.` });
+      a.bid = { by: me.id, name: me.name, amount }; a.bids = (a.bids || 0) + 1;
+      if (a.end - Date.now() < AUC_SNIPE) a.end = Date.now() + AUC_SNIPE; // a late bid gives others 2 more minutes
+      await s.setJSON(key, a);
+      return json({ auction: a });
     }
 
     return fail('Introuvable', 404);
