@@ -115,7 +115,9 @@ const ROOM_OPTS = {
   } },
 };
 const ROOM_DEFAULT = { wall: 'violet', window: 'nuit', floor: 'parquet', lights: 'multi', furniture: 'bois', rug: 'rose' };
-function roomOpt(cat) { const id = (G && G.room && G.room[cat]) || ROOM_DEFAULT[cat]; return ROOM_OPTS[cat].opts[id] || ROOM_OPTS[cat].opts[ROOM_DEFAULT[cat]]; }
+let ROOM_PREVIEW = null; // used by the first-visit room picker, before a game exists
+const roomNow = () => ROOM_PREVIEW || (G && G.room) || ROOM_DEFAULT;
+function roomOpt(cat) { const id = roomNow()[cat] || ROOM_DEFAULT[cat]; return ROOM_OPTS[cat].opts[id] || ROOM_OPTS[cat].opts[ROOM_DEFAULT[cat]]; }
 
 function drawWallStyle(c, w, floorY, t) {
   const o = roomOpt('wall');
@@ -134,7 +136,7 @@ function drawFloorStyle(c, w, h, floorY) {
   else if (o.pat === 'checker') { const s = 28; for (let y = floorY, r = 0; y < h; y += s * 0.6, r++) for (let x = 0, k = 0; x < w; x += s, k++) if ((r + k) % 2) { c.fillStyle = 'rgba(40,30,60,.55)'; c.fillRect(x, y, s, s * 0.6); } }
 }
 function drawWindowView(c, wn, t) {
-  const id = (G && G.room && G.room.window) || 'nuit', x = wn.x, y = wn.y, w = wn.w, h = wn.h;
+  const id = roomNow().window || 'nuit', x = wn.x, y = wn.y, w = wn.w, h = wn.h;
   const sky = (stops) => { const g = c.createLinearGradient(0, y, 0, y + h); stops.forEach((s, i) => g.addColorStop(i / (stops.length - 1), s)); c.fillStyle = g; c.fillRect(x, y, w, h); };
   const stars = (n, a0 = 0.8) => { for (let i = 0; i < n; i++) { const a = 0.4 + 0.6 * Math.abs(Math.sin(t * (0.5 + hash(i, 9)) + i)); c.fillStyle = `rgba(255,255,255,${a * a0})`; c.fillRect(x + hash(i, 1) * w, y + hash(i, 2) * h * 0.8, 1.6, 1.6); } };
   const disc = (cx, cy, r, col, glowCol) => { const g = c.createRadialGradient(cx, cy, r * 0.5, cx, cy, r * 4); g.addColorStop(0, `rgba(${glowCol},.35)`); g.addColorStop(1, `rgba(${glowCol},0)`); c.fillStyle = g; c.fillRect(x, y, w, h); c.fillStyle = col; c.beginPath(); c.arc(cx, cy, r, 0, 7); c.fill(); };

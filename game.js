@@ -1261,11 +1261,10 @@ function go(v) {
 $('#tabs').onclick = (ev) => { const b = ev.target.closest('[data-v]'); if (b) go(b.dataset.v); };
 
 // ---------------------------------------------------------------- start screen
-function startScreen(step = 'home', note = '') {
+function startScreen() {
   document.querySelector('.start')?.remove();
-  const el = document.createElement('div'); el.className = 'start' + (step === 'home' ? ' home' : '');
-  if (step === 'home') {
-    el.innerHTML = `<canvas class="sea" id="sea"></canvas>
+  const el = document.createElement('div'); el.className = 'start home';
+  el.innerHTML = `<canvas class="sea" id="sea"></canvas>
     <div class="land">
       <section class="pitch">
         <span class="logo-fish">&gt;&lt;(((º&gt;  &lt;º)))&gt;&lt;</span>
@@ -1276,35 +1275,15 @@ function startScreen(step = 'home', note = '') {
           <li><b>${SPECIES.length}</b><span>espèces de poissons ASCII, des communs aux mythiques</span></li>
           <li><b>${Object.keys(TANK_SKINS).length}</b><span>styles d’aquarium : Abysse épique, Galaxie, Matrix…</span></li>
           <li><b>42</b><span>retrouve tes potes de 42 par leur login</span></li>
-          <li><b>∞</b><span>ta partie te suit sur ton téléphone et ton ordi</span></li>
+          <li><b>+1</b><span>œuf offert pour toi et ton pote quand tu le parraines</span></li>
         </ul>
       </section>
       <section class="authcard" id="land-auth"></section>
     </div>
-    <p class="land-foot">Un jeu fait main · sauvegarde en ligne gratuite</p>`;
-  } else {
-    el.innerHTML = `<div>
-      <button class="btn small" id="st-back">← Accueil</button>
-      ${note ? `<p class="note">${esc(note)}</p>` : ''}
-      <h1>Ton premier aquarium</h1>
-      <p class="sub">Choisis où vivront tes premiers poissons. Tu pourras en acheter d’autres plus tard (jusqu’à ${MAX_TANKS}).</p>
-      <div class="grid">${Object.entries(TANKS).map(([k, T]) => `
-        <div class="item"><canvas class="tankprev" data-tankprev="${k}"></canvas>
-        <div class="name">${esc(T.name)}</div><div class="meta">${esc(T.desc)} · ${T.cap} places</div>
-        <button class="btn pink" data-pick="${k}">Choisir</button></div>`).join('')}</div>
-    </div>`;
-  }
+    <p class="land-foot">Un jeu fait main · gratuit · ta partie te suit sur téléphone et ordi</p>`;
   document.body.append(el);
-  if (step === 'home') { swimSea(el.querySelector('#sea')); window.landingReady?.(); }
-  else requestAnimationFrame(() => el.querySelectorAll('[data-tankprev]').forEach((c) => paintTankPreview(c, c.dataset.tankprev)));
-  el.onclick = (ev) => {
-    if (ev.target.id === 'st-back') return startScreen('home');
-    const b = ev.target.closest('[data-pick]'); if (!b) return;
-    G = freshSave(b.dataset.pick); save(); el.remove(); boot('aqua');
-    log(`Bienvenue ! Voici ${TANKS[cur().type].name}`);
-    log('Touche « Œufs » puis l’eau pour poser ton œuf de bienvenue');
-    window.onStartPicked?.();
-  };
+  swimSea(el.querySelector('#sea'));
+  window.landingReady?.();
 }
 // the landing page background: ASCII fish swimming by
 function swimSea(cv) {
@@ -1353,7 +1332,9 @@ function frame(ts) {
   hud();
   requestAnimationFrame(frame);
 }
+let BOOTED = false;
 function boot(first) {
+  BOOTED = true;
   const away = (now() - G.last) / 1000;
   if (away > 5) {
     for (const T of G.tanks) T.dirt = Math.min(100, T.dirt + away * (1 + 0.6 * fishIn(T).length) / 60);
@@ -1367,4 +1348,6 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) save(
 addEventListener('pagehide', save);
 
 G = load();
-if (G) boot(); else startScreen();
+// you need an account: without a login the landing page shows first (a game already on this device is kept)
+const HAS_TOK = (() => { try { return !!localStorage.getItem('aquarium.ascii.tok'); } catch { return false; } })();
+if (G && HAS_TOK) boot(); else startScreen();

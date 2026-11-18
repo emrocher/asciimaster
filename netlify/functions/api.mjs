@@ -8,7 +8,8 @@ export const config = { path: '/api/*' };
 const db = () => getStore({ name: 'aquarium', consistency: 'strong' });
 const DAY = 864e5, SESSION_DAYS = 120;
 const NAME_RE = /^[a-z0-9_-]{3,16}$/, L42_RE = /^[a-z0-9-]{2,20}$/;
-const MAX_SAVE = 4_000_000, MAX_FRIENDS = 200, MAX_GIFTS = 50;
+const MAX_SAVE = 4_000_000, MAX_FRIENDS = 200, MAX_GIFTS = 50, REF_DAYS = 7;
+const refEgg = () => ({ tier: 'e2', hue: Math.floor(Math.random() * 360), pat: 'stripes', name: 'Œuf de parrainage' });
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 const fail = (msg, status = 400) => json({ error: msg }, status);
@@ -38,7 +39,7 @@ async function newSession(s, u) {
 
 // what anyone can see about a player
 function pub(u) {
-  return { name: u.name, id: u.id, login42: u.login42 || null, bio: u.bio || '', since: u.created, seen: u.seen || u.created, profile: u.profile || null, friends: (u.friends || []).length };
+  return { name: u.name, id: u.id, login42: u.login42 || null, bio: u.bio || '', since: u.created, seen: u.seen || u.created, profile: u.profile || null, friends: (u.friends || []).length, refs: u.refs || 0, refBy: u.refBy || null };
 }
 // a small card for lists (search results, friend list)
 function card(u) { const p = u.profile || {}; return { name: u.name, id: u.id, login42: u.login42 || null, fish: p.fish || 0, species: p.species || 0, top: (p.showcase || []).slice(0, 3), seen: u.seen || u.created }; }
@@ -178,6 +179,24 @@ export default async (req) => {
       drop(me, low(body.who)); await putUser(s, me);
       if (o) { drop(o, me.id); await putUser(s, o); }
       return json({ ok: true });
+    }
+
+    // ------------------------------------------------------------ referral: a new player enters a friend's code, both get an egg
+    if (path === 'referral' && M === 'POST') {
+      if (me.refBy) return fail('Tu as déjà utilisé un code de parrainage');
+      if (Date.now() - me.created > REF_DAYS * DAY) return fail(`Le code se met dans les ${REF_DAYS} jours après l’inscription`);
+      let code = low(body.code).replace(/[^a-z0-9_-]/g, '');
+      if (!(await getUser(s, code))) { const via42 = await s.get('l42/' + code); if (via42) code = via42; }
+      const o = await getUser(s, code);
+      if (!o) return fail('Ce code n’existe pas');
+      if (o.id === me.id) return fail('Tu ne peux pas te parrainer toi-même');
+      if (o.created > me.created) return fail('Ce compte a été créé après le tien');
+      delete me._tok;
+      me.refBy = o.id; o.refs = (o.refs || 0) + 1;
+      await linkFriends(s, me, o); // also saves both
+      const g = { id: randomBytes(8).toString('hex'), type: 'egg', from: me.name, at: Date.now(), msg: `${me.name} s’est inscrit·e avec ton code !`, egg: refEgg() };
+      await s.setJSON(`gifts/${o.id}/${g.id}`, g);
+      return json({ ok: true, from: o.name, egg: refEgg() });
     }
 
     // ------------------------------------------------------------ fish gifts between friends

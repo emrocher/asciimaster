@@ -7,7 +7,7 @@ try { NET.tok = localStorage.getItem(TOK_KEY); } catch {}
 async function api(path, method = 'GET', body) {
   const r = await fetch('/api/' + path, { method, headers: { 'content-type': 'application/json', ...(NET.tok ? { authorization: 'Bearer ' + NET.tok } : {}) }, body: body ? JSON.stringify(body) : undefined });
   let d = {}; try { d = await r.json(); } catch {}
-  if (r.status === 401 && NET.tok && !['login', 'signup'].includes(path)) setToken(null);
+  if (r.status === 401 && NET.tok && !['login', 'signup'].includes(path)) { setToken(null); if (BOOTED) location.reload(); }
   if (!r.ok) throw new Error(d.error || 'Pas de connexion au serveur');
   return d;
 }
@@ -54,12 +54,12 @@ async function syncAtStart() {
     Object.assign(NET, m); meChip();
     let again = false; try { again = sessionStorage.getItem('aq.synced'); sessionStorage.removeItem('aq.synced'); } catch {}
     if (sv.save && migrate(JSON.parse(JSON.stringify(sv.save))) && (!G || (sv.save.last || 0) > (G.last || 0) + 15000) && !again) { useServerSave(sv.save); return; }
+    if (!BOOTED) { if (G) enterGame(); else startOnboard(); return; }
     if (G) upload();
     if (view === 'friends') renderFriends();
     if (NET.gifts.length) dotTab('friends');
   } catch {}
 }
-function dotTab(v) { const b = document.querySelector(`#tabs [data-v="${v}"]`); if (b && !b.querySelector('.dot') && view !== v) b.insertAdjacentHTML('beforeend', '<span class="dot"></span>'); }
 
 // ---------------------------------------------------------------- header chip
 function meChip() {
@@ -106,20 +106,17 @@ function authBox(mode = 'signup', why = '') {
 function landingAuth(mode = 'signup') {
   const box = $('#land-auth'); if (!box) return;
   const su = mode === 'signup';
+  if (NET.tok) { box.innerHTML = '<h2>Connexion…</h2><p class="sub">On récupère ta partie.</p>'; return; }
   box.innerHTML = `<h2>${su ? 'Crée ton compte' : 'Content·e de te revoir'}</h2>
-    <p class="sub">${su ? 'Gratuit. Ta partie est sauvegardée et tu peux ajouter tes ami·es.' : 'Connecte-toi pour retrouver tes poissons.'}</p>
-    ${authForm(su)}
-    <div class="or"><span>ou</span></div>
-    <button class="btn wide" id="land-guest">Jouer sans compte</button>
-    <p class="hint2">Tu pourras créer un compte plus tard, ta partie sera gardée.</p>`;
+    <p class="sub">${G ? 'Tu as déjà une partie sur cet appareil : elle sera gardée sur ton compte.' : su ? 'Gratuit. Ensuite tu installes ta chambre et ton premier aquarium.' : 'Connecte-toi pour retrouver tes poissons.'}</p>
+    ${authForm(su)}`;
   bindAuth(box, su, landingAuth);
-  $('#land-guest').onclick = () => startScreen('pick');
 }
 window.landingReady = () => {
   landingAuth(NET.tok ? 'login' : 'signup');
   if (pendingInvite) $('#land-invite').innerHTML = `<div class="invite"><span class="av">${esc(pendingInvite[0].toUpperCase())}</span><div><b>${esc(pendingInvite)}</b> t’invite à jouer !<small>Crée ton compte pour l’ajouter en ami·e et voir sa vitrine.</small></div></div>`;
 };
-window.onStartPicked = () => setTimeout(() => { if (NET.tok) upload(true); if (pendingInvite) { const p = pendingInvite; pendingInvite = null; openProfile(p); } }, 300);
+function enterGame(first) { document.querySelector('.start')?.remove(); if (!BOOTED) boot(first); }
 async function afterLogin(isNew) {
   const sv = isNew ? { save: null } : await api('save');
   const m = await api('me'); Object.assign(NET, m); meChip();
@@ -132,13 +129,13 @@ async function afterLogin(isNew) {
       <button class="item" id="k-loc"><b>Celle de cet appareil</b><small>${b} poisson${b > 1 ? 's' : ''} · ${fmt(G.octets)} octets · ${G.tanks.length} aquarium${G.tanks.length > 1 ? 's' : ''}</small></button></div>
       <p class="hint2">L’autre partie sera remplacée.</p>`);
     $('#k-srv').onclick = () => useServerSave(sv.save);
-    $('#k-loc').onclick = async () => { closeModal(); await upload(true); welcome(); };
+    $('#k-loc').onclick = async () => { closeModal(); await upload(true); enterGame(); welcome(); };
     return;
   }
   closeModal();
-  if (!G) { startScreen('pick', isNew ? `Compte créé, bienvenue ${NET.me.name} ! Choisis ton premier aquarium.` : `Re-bonjour ${NET.me.name} ! Ton compte n’a pas encore de partie : choisis ton premier aquarium.`); return; }
+  if (!G) { startOnboard(); return; }
   await upload(true);
-  welcome(isNew);
+  enterGame(); welcome(isNew);
 }
 function welcome(isNew) {
   if (!G) return; // still on the start screen: they pick a tank, then we upload
@@ -173,9 +170,11 @@ function renderFriends() {
       <div class="row"><button class="btn" data-prof="${esc(NET.me.id)}">Mon profil</button><button class="btn gold" id="inv">Inviter un·e ami·e</button></div></div>`
     : `<div class="hero"><h2>Joue avec tes ami·es</h2><p class="sub">Crée un compte pour sauvegarder ta partie en ligne, ajouter des ami·es (par pseudo ou login 42), visiter leurs vitrines et leur envoyer des poissons.</p>
       <div class="row"><button class="btn pink" data-auth="signup">Créer un compte</button><button class="btn" data-auth="login">Se connecter</button></div></div>`}
+    ${L ? refBox() : ''}
     <form class="search" id="srch"><input type="text" id="q" placeholder="Chercher par pseudo ou login 42…" value="${esc(NET.q)}" autocapitalize="off" spellcheck="false"><button class="btn green">Chercher</button></form>
     ${NET.results ? `<div class="grid">${NET.results.map((c) => friendCard(c, `<button class="btn small" data-prof="${esc(c.id)}">Voir</button>${relBtn(c)}`)).join('') || '<p class="sub">Personne trouvé·e avec ce nom.</p>'}</div>` : ''}
-    ${L && NET.gifts.length ? `<h2>Cadeaux reçus</h2><div class="grid">${NET.gifts.map((g) => `<div class="item"><canvas data-gift="${g.id}"></canvas><div class="name">${esc(g.fish.name)}</div><div class="meta">${esc(SPECIES_BY_ID[g.fish.sp]?.name || '?')} · de la part de <b>${esc(g.from)}</b></div>${g.msg ? `<div class="meta">« ${esc(g.msg)} »</div>` : ''}<button class="btn green" data-claim="${g.id}">Accueillir</button></div>`).join('')}</div>` : ''}
+    ${L && NET.gifts.length ? `<h2>Cadeaux reçus</h2><div class="grid">${NET.gifts.map((g) => g.type === 'egg' ? `<div class="item"><canvas class="egg" data-gift="${g.id}"></canvas><div class="name">${esc(g.egg.name)}</div><div class="meta">Parrainage : ${esc(g.msg || 'de la part de ' + g.from)}</div><button class="btn green" data-claim="${g.id}">Récupérer l’œuf</button></div>`
+      : `<div class="item"><canvas data-gift="${g.id}"></canvas><div class="name">${esc(g.fish.name)}</div><div class="meta">${esc(SPECIES_BY_ID[g.fish.sp]?.name || '?')} · de la part de <b>${esc(g.from)}</b></div>${g.msg ? `<div class="meta">« ${esc(g.msg)} »</div>` : ''}<button class="btn green" data-claim="${g.id}">Accueillir</button></div>`).join('')}</div>` : ''}
     ${L && NET.reqIn.length ? `<h2>Demandes reçues</h2><div class="grid">${NET.reqIn.map((c) => friendCard(c, `<button class="btn green small" data-acc="${esc(c.id)}">Accepter</button><button class="btn small" data-dec="${esc(c.id)}">Refuser</button>`)).join('')}</div>` : ''}
     ${L ? `<h2>${NET.friends.length ? `${NET.friends.length} ami·e${NET.friends.length > 1 ? 's' : ''}` : 'Pas encore d’ami·es'}</h2>
       ${NET.friends.length ? `<div class="grid">${NET.friends.map((c) => friendCard(c, `<button class="btn small" data-prof="${esc(c.id)}">Voir sa vitrine</button><button class="btn pink small" data-gift-to="${esc(c.id)}">Envoyer un poisson</button>`)).join('')}</div>` : '<p class="sub">Cherche quelqu’un au-dessus, ou envoie ton lien d’invitation.</p>'}
@@ -187,7 +186,7 @@ function renderFriends() {
       <p><button class="btn green" id="f-get">Accueillir le poisson</button></p></details>
   </div>`;
   paintMinis('#v-friends', all);
-  requestAnimationFrame(() => document.querySelectorAll('#v-friends [data-gift]').forEach((cv) => { const g = NET.gifts.find((x) => x.id === cv.dataset.gift); if (g) paintFish(cv, g.fish); }));
+  requestAnimationFrame(() => document.querySelectorAll('#v-friends [data-gift]').forEach((cv) => { const g = NET.gifts.find((x) => x.id === cv.dataset.gift); if (g) g.type === 'egg' ? paintEgg(cv, g.egg) : paintFish(cv, g.fish); }));
   $('#v-friends details').ontoggle = (ev) => { if (ev.target.open) paintAll('#v-friends', (id) => G.fish.find((f) => f.id === id)); };
 }
 $('#v-friends').addEventListener('submit', async (ev) => {
@@ -207,6 +206,8 @@ $('#v-friends').addEventListener('click', (ev) => {
   if (d.dec) { ev.stopPropagation(); return friendAct('friends/decline', { who: d.dec }); }
   if (d.giftTo) { ev.stopPropagation(); return giftPicker(d.giftTo); }
   if (d.claim) return claimGift(d.claim);
+  if (t.id === 'ref-copy') return navigator.clipboard?.writeText(inviteLink()).then(() => (t.textContent = 'Lien copié !'));
+  if (t.id === 'ref-go') return useRefCode($('#ref-in').value, (m) => { log(m); refreshMe().then(renderFriends); });
   if (d.prof && !d.send) { ev.preventDefault(); return openProfile(d.prof); }
 });
 
@@ -250,6 +251,16 @@ function giftPicker(to) {
   }));
 }
 async function claimGift(id) {
+  const gi = NET.gifts.find((x) => x.id === id);
+  if (gi && gi.type === 'egg') {
+    try {
+      const { gift: g } = await api('gift/claim', 'POST', { id }), e = g.egg || {};
+      G.inv.push({ id: uid(), tier: EGG_TIERS.some((x) => x.id === e.tier) ? e.tier : 'e2', hue: +e.hue || 200, pat: e.pat || 'stripes', name: String(e.name || 'Œuf de parrainage').slice(0, 40) });
+      NET.gifts = NET.gifts.filter((x) => x.id !== id);
+      log('Œuf de parrainage ajouté à tes œufs !'); save(); hud(); upload(true); renderFriends();
+    } catch (e) { log(e.message); await refreshMe(); renderFriends(); }
+    return;
+  }
   const T = used(cur()) < cur().cap ? cur() : G.tanks.find((x) => used(x) < x.cap);
   if (!T) return openModal(`<h3>Plus de place</h3><p>Tous tes aquariums sont pleins. Libère une place puis reviens accueillir ton cadeau.</p><div class="acts"><button class="btn" id="m-x">OK</button></div>`), ($('#m-x').onclick = closeModal);
   try {
@@ -325,7 +336,7 @@ $('#v-profile').addEventListener('click', async (ev) => {
   const d = t.dataset;
   if ('back' in d) return go('friends');
   if (t.id === 'inv2') return invite();
-  if (t.id === 'logout') return confirmBox('Te déconnecter ?', 'Ta partie reste sur cet appareil et sur ton compte.', 'Déconnexion', async () => { await upload(true); try { await api('logout', 'POST'); } catch {} setToken(null); go('friends'); });
+  if (t.id === 'logout') return confirmBox('Te déconnecter ?', 'Ta partie reste sur cet appareil et sur ton compte.', 'Déconnexion', async () => { await upload(true); try { await api('logout', 'POST'); } catch {} setToken(null); location.reload(); });
   if (d.add) return addFriend(d.add);
   if (d.acc) return friendAct('friends/accept', { from: d.acc }, 'Vous êtes ami·es !');
   if (d.rm) return confirmBox('Retirer cet·te ami·e ?', '', 'Retirer', () => friendAct('friends/remove', { who: d.rm }));
@@ -356,3 +367,24 @@ let pendingInvite = null;
 if ($('#land-auth')) window.landingReady();
 meChip();
 syncAtStart();
+
+// ---------------------------------------------------------------- referral ("parrainage")
+const REF_DAYS = 7;
+function refBox() {
+  const me = NET.me, canEnter = !me.refBy && now() - me.since < REF_DAYS * 864e5;
+  return `<div class="refbox">
+    <div><h3>Parraine un·e pote</h3><p class="sub">Quand ton pote s’inscrit avec ton code, <b>vous gagnez chacun·e un œuf</b> et vous devenez ami·es.</p>
+      <div class="row"><span class="code">${esc(me.id.toUpperCase())}</span><button class="btn pink small" id="ref-copy">Copier mon lien</button><span class="meta">${me.refs || 0} filleul·e${(me.refs || 0) > 1 ? 's' : ''}</span></div></div>
+    ${canEnter ? `<div class="refin"><p class="sub">On t’a donné un code ?</p><div class="row"><input type="text" id="ref-in" placeholder="Code de parrainage" autocapitalize="off" spellcheck="false"><button class="btn small" id="ref-go">Valider</button></div></div>` : ''}
+  </div>`;
+}
+async function useRefCode(code, done) {
+  code = String(code || '').trim();
+  if (!code) return;
+  try {
+    const r = await api('referral', 'POST', { code });
+    if (G) { G.inv.push({ id: uid(), tier: r.egg.tier, hue: r.egg.hue, pat: r.egg.pat, name: r.egg.name }); save(); hud(); upload(true); }
+    NET.me.refBy = code; await refreshMe();
+    done(`Code de ${r.from} validé : un œuf de parrainage pour toi, et un pour ${r.from} !`, r);
+  } catch (e) { done(e.message, null); }
+}
