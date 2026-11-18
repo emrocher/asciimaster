@@ -70,31 +70,56 @@ function meChip() {
 $('#me-chip').onclick = () => (logged() ? openProfile(NET.me.id) : authBox('signup'));
 
 // ---------------------------------------------------------------- sign up / log in
-function authBox(mode = 'signup', why = '') {
-  const su = mode === 'signup';
-  openModal(`<h3>${su ? 'Créer mon compte' : 'Me connecter'}</h3>
-    ${why ? `<p>${esc(why)}</p>` : `<p>${su ? 'Ta partie est sauvegardée en ligne et tu peux ajouter des ami·es.' : 'Retrouve ta partie et tes ami·es.'}</p>`}
-    <div class="seg"><button class="${su ? 'on' : ''}" data-am="signup">Créer un compte</button><button class="${su ? '' : 'on'}" data-am="login">J’ai déjà un compte</button></div>
-    <form id="auth-f" class="form">
+function authForm(su) {
+  return `<div class="seg"><button type="button" class="${su ? 'on' : ''}" data-am="signup">Créer un compte</button><button type="button" class="${su ? '' : 'on'}" data-am="login">J’ai déjà un compte</button></div>
+    <form class="form auth-f">
       <label>${su ? 'Pseudo' : 'Pseudo ou login 42'}<input type="text" name="name" autocomplete="username" maxlength="20" required placeholder="${su ? 'ex : mimi' : ''}" autocapitalize="off" spellcheck="false"></label>
       <label>Mot de passe<input type="password" name="pass" autocomplete="${su ? 'new-password' : 'current-password'}" minlength="6" required></label>
-      ${su ? `<label>Login 42 <small>(optionnel · si tu es à 42)</small><input type="text" name="login42" maxlength="20" placeholder="ex : erocheri" autocapitalize="off" spellcheck="false"></label>` : ''}
-      <p class="err" id="auth-err"></p>
-      <div class="acts"><button type="button" class="btn" id="m-x">Plus tard</button><button class="btn pink" id="auth-go">${su ? 'Créer mon compte' : 'Connexion'}</button></div>
-    </form>`);
-  $('#m-x').onclick = closeModal;
-  document.querySelectorAll('[data-am]').forEach((b) => (b.onclick = () => authBox(b.dataset.am, why)));
-  $('#auth-f').onsubmit = async (ev) => {
+      ${su ? `<label>Login 42 <small>(optionnel · si tu es à 42)</small><input type="text" name="login42" maxlength="20" placeholder="ex : jdupont" autocapitalize="off" spellcheck="false"></label>` : ''}
+      <p class="err"></p>
+      <div class="acts">${'<!--x-->'}<button class="btn pink" id="auth-go">${su ? 'Créer mon compte' : 'Connexion'}</button></div>
+    </form>`;
+}
+function bindAuth(root, su, again) {
+  root.querySelectorAll('[data-am]').forEach((b) => (b.onclick = () => again(b.dataset.am)));
+  const f = root.querySelector('.auth-f');
+  f.onsubmit = async (ev) => {
     ev.preventDefault();
-    const fd = Object.fromEntries(new FormData(ev.target)), btn = $('#auth-go');
-    btn.disabled = true; btn.textContent = '…'; $('#auth-err').textContent = '';
+    const fd = Object.fromEntries(new FormData(f)), btn = f.querySelector('#auth-go'), err = f.querySelector('.err');
+    btn.disabled = true; btn.textContent = '…'; err.textContent = '';
     try {
       const r = await api(su ? 'signup' : 'login', 'POST', fd);
       setToken(r.token); NET.me = r.me; meChip();
       await afterLogin(su);
-    } catch (e) { $('#auth-err').textContent = e.message; btn.disabled = false; btn.textContent = su ? 'Créer mon compte' : 'Connexion'; }
+    } catch (e) { err.textContent = e.message; btn.disabled = false; btn.textContent = su ? 'Créer mon compte' : 'Connexion'; }
   };
 }
+function authBox(mode = 'signup', why = '') {
+  const su = mode === 'signup';
+  openModal(`<h3>${su ? 'Créer mon compte' : 'Me connecter'}</h3>
+    ${why ? `<p>${esc(why)}</p>` : `<p>${su ? 'Ta partie est sauvegardée en ligne et tu peux ajouter des ami·es.' : 'Retrouve ta partie et tes ami·es.'}</p>`}
+    ${authForm(su).replace('<!--x-->', '<button type="button" class="btn" id="m-x">Plus tard</button>')}`);
+  $('#m-x').onclick = closeModal;
+  bindAuth($('#modal-box'), su, (m) => authBox(m, why));
+}
+// the landing page: sign up / log in right there, or play without an account
+function landingAuth(mode = 'signup') {
+  const box = $('#land-auth'); if (!box) return;
+  const su = mode === 'signup';
+  box.innerHTML = `<h2>${su ? 'Crée ton compte' : 'Content·e de te revoir'}</h2>
+    <p class="sub">${su ? 'Gratuit. Ta partie est sauvegardée et tu peux ajouter tes ami·es.' : 'Connecte-toi pour retrouver tes poissons.'}</p>
+    ${authForm(su)}
+    <div class="or"><span>ou</span></div>
+    <button class="btn wide" id="land-guest">Jouer sans compte</button>
+    <p class="hint2">Tu pourras créer un compte plus tard, ta partie sera gardée.</p>`;
+  bindAuth(box, su, landingAuth);
+  $('#land-guest').onclick = () => startScreen('pick');
+}
+window.landingReady = () => {
+  landingAuth(NET.tok ? 'login' : 'signup');
+  if (pendingInvite) $('#land-invite').innerHTML = `<div class="invite"><span class="av">${esc(pendingInvite[0].toUpperCase())}</span><div><b>${esc(pendingInvite)}</b> t’invite à jouer !<small>Crée ton compte pour l’ajouter en ami·e et voir sa vitrine.</small></div></div>`;
+};
+window.onStartPicked = () => setTimeout(() => { if (NET.tok) upload(true); if (pendingInvite) { const p = pendingInvite; pendingInvite = null; openProfile(p); } }, 300);
 async function afterLogin(isNew) {
   const sv = isNew ? { save: null } : await api('save');
   const m = await api('me'); Object.assign(NET, m); meChip();
@@ -111,7 +136,8 @@ async function afterLogin(isNew) {
     return;
   }
   closeModal();
-  if (G) await upload(true);
+  if (!G) { startScreen('pick', isNew ? `Compte créé, bienvenue ${NET.me.name} ! Choisis ton premier aquarium.` : `Re-bonjour ${NET.me.name} ! Ton compte n’a pas encore de partie : choisis ton premier aquarium.`); return; }
+  await upload(true);
   welcome(isNew);
 }
 function welcome(isNew) {
@@ -280,7 +306,7 @@ function renderProfile() {
     ${mine ? `<h2>Modifier mon profil</h2>
       <form id="p-edit" class="form wide">
         <label>Bio<input type="text" name="bio" maxlength="140" value="${esc(u.bio)}" placeholder="ex : collectionneuse de poissons glitchés"></label>
-        <label>Login 42 <small>(si tu es à 42 : tes potes pourront te trouver avec)</small><input type="text" name="login42" maxlength="20" value="${esc(u.login42 || '')}" placeholder="ex : erocheri" autocapitalize="off" spellcheck="false"></label>
+        <label>Login 42 <small>(si tu es à 42 : tes potes pourront te trouver avec)</small><input type="text" name="login42" maxlength="20" value="${esc(u.login42 || '')}" placeholder="ex : jdupont" autocapitalize="off" spellcheck="false"></label>
         <p class="err" id="p-err"></p><div class="row"><button class="btn pink">Enregistrer</button></div></form>
       <h2>Choisir ma vitrine</h2><p class="sub">Touche jusqu’à 6 poissons à montrer (sinon on prend les plus précieux).</p>
       <div class="pickfish wide">${G.fish.map((f) => `<button data-pin="${f.id}" class="${(G.showcase || []).includes(f.id) ? 'on' : ''}"><canvas data-paint="${f.id}"></canvas><b>${esc(f.name)}</b><small>${esc(spName(f))}</small></button>`).join('') || '<p class="sub">Pas encore de poissons.</p>'}</div>
@@ -327,13 +353,6 @@ let pendingInvite = null;
   history.replaceState(null, '', location.pathname);
   if (G) openProfile(a.toLowerCase()); else pendingInvite = a.toLowerCase();
 })();
-// start screen: offer to log in, and once a tank is picked, open a pending invite
-(function hookStart() {
-  const st = document.querySelector('.start > div'); if (!st) return;
-  st.insertAdjacentHTML('beforeend', `<p class="login-line">Tu as déjà un compte ? <button class="btn small" id="st-login">Se connecter</button></p>`);
-  $('#st-login').onclick = () => authBox('login');
-  st.addEventListener('click', (ev) => { if (ev.target.closest('[data-pick]')) setTimeout(() => { if (NET.tok) upload(true); if (pendingInvite) { const p = pendingInvite; pendingInvite = null; openProfile(p); } }, 300); });
-})();
-
+if ($('#land-auth')) window.landingReady();
 meChip();
 syncAtStart();

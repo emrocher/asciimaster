@@ -1261,25 +1261,77 @@ function go(v) {
 $('#tabs').onclick = (ev) => { const b = ev.target.closest('[data-v]'); if (b) go(b.dataset.v); };
 
 // ---------------------------------------------------------------- start screen
-function startScreen() {
-  const el = document.createElement('div'); el.className = 'start';
-  el.innerHTML = `<div>
-    <span class="logo-fish">&gt;&lt;(((º&gt;  &lt;º)))&gt;&lt;</span>
-    <h1>aquarium<i>.ascii</i></h1>
-    <p class="sub">Achète des œufs bizarres, fais-les éclore, nourris tes poissons ASCII et garde l’eau sans bugs. Revends-les à des collectionneurs et remplis ta chambre d’aquariums et de photos. ${SPECIES.length} espèces à découvrir. Pour commencer, choisis ton premier aquarium :</p>
-    <div class="grid">${Object.entries(TANKS).map(([k, T]) => `
-      <div class="item"><canvas class="tankprev" data-tankprev="${k}"></canvas>
-      <div class="name">${esc(T.name)}</div><div class="meta">${esc(T.desc)} · ${T.cap} places</div>
-      <button class="btn pink" data-pick="${k}">Choisir</button></div>`).join('')}</div>
-  </div>`;
+function startScreen(step = 'home', note = '') {
+  document.querySelector('.start')?.remove();
+  const el = document.createElement('div'); el.className = 'start' + (step === 'home' ? ' home' : '');
+  if (step === 'home') {
+    el.innerHTML = `<canvas class="sea" id="sea"></canvas>
+    <div class="land">
+      <section class="pitch">
+        <span class="logo-fish">&gt;&lt;(((º&gt;  &lt;º)))&gt;&lt;</span>
+        <h1>aquarium<i>.ascii</i></h1>
+        <p class="tagline">Élève des poissons faits de code. Fais éclore des œufs bizarres, décore ta chambre, chasse les bugs dans l’eau et montre ta vitrine à tes potes.</p>
+        <div id="land-invite"></div>
+        <ul class="feats">
+          <li><b>${SPECIES.length}</b><span>espèces de poissons ASCII, des communs aux mythiques</span></li>
+          <li><b>${Object.keys(TANK_SKINS).length}</b><span>styles d’aquarium : Abysse épique, Galaxie, Matrix…</span></li>
+          <li><b>42</b><span>retrouve tes potes de 42 par leur login</span></li>
+          <li><b>∞</b><span>ta partie te suit sur ton téléphone et ton ordi</span></li>
+        </ul>
+      </section>
+      <section class="authcard" id="land-auth"></section>
+    </div>
+    <p class="land-foot">Un jeu fait main · sauvegarde en ligne gratuite</p>`;
+  } else {
+    el.innerHTML = `<div>
+      <button class="btn small" id="st-back">← Accueil</button>
+      ${note ? `<p class="note">${esc(note)}</p>` : ''}
+      <h1>Ton premier aquarium</h1>
+      <p class="sub">Choisis où vivront tes premiers poissons. Tu pourras en acheter d’autres plus tard (jusqu’à ${MAX_TANKS}).</p>
+      <div class="grid">${Object.entries(TANKS).map(([k, T]) => `
+        <div class="item"><canvas class="tankprev" data-tankprev="${k}"></canvas>
+        <div class="name">${esc(T.name)}</div><div class="meta">${esc(T.desc)} · ${T.cap} places</div>
+        <button class="btn pink" data-pick="${k}">Choisir</button></div>`).join('')}</div>
+    </div>`;
+  }
   document.body.append(el);
-  requestAnimationFrame(() => el.querySelectorAll('[data-tankprev]').forEach((c) => paintTankPreview(c, c.dataset.tankprev)));
+  if (step === 'home') { swimSea(el.querySelector('#sea')); window.landingReady?.(); }
+  else requestAnimationFrame(() => el.querySelectorAll('[data-tankprev]').forEach((c) => paintTankPreview(c, c.dataset.tankprev)));
   el.onclick = (ev) => {
+    if (ev.target.id === 'st-back') return startScreen('home');
     const b = ev.target.closest('[data-pick]'); if (!b) return;
     G = freshSave(b.dataset.pick); save(); el.remove(); boot('aqua');
     log(`Bienvenue ! Voici ${TANKS[cur().type].name}`);
     log('Touche « Œufs » puis l’eau pour poser ton œuf de bienvenue');
+    window.onStartPicked?.();
   };
+}
+// the landing page background: ASCII fish swimming by
+function swimSea(cv) {
+  const pool = ['C', 'R', 'E', 'L', 'M'].flatMap((r) => SPECIES.filter((s) => s.r === r && !SHAPES[s.shape].jelly).slice(0, 2));
+  let fish = [], W = 0, H = 0, c = null, dpr = 1;
+  const size = () => {
+    dpr = Math.min(2, devicePixelRatio || 1); W = cv.clientWidth; H = cv.clientHeight;
+    cv.width = W * dpr; cv.height = H * dpr; c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const n = W < 640 ? 5 : 8;
+    fish = Array.from({ length: n }, (_, i) => { const sp = pool[i % pool.length], dir = i % 2 ? 1 : -1; return { f: { sp: sp.id, mut: i === 3 ? 'holo' : i === 6 ? 'dore' : null, jit: 0, seed: i + 1, size: 1, growth: 1 }, x: Math.random() * W, y: H * (0.12 + 0.76 * (i + 0.5) / n), v: (18 + Math.random() * 22) * dir, S: Math.min(W, H) * (0.1 + Math.random() * 0.07), ph: Math.random() * 6 }; });
+  };
+  size(); addEventListener('resize', size);
+  const loop = (ts) => {
+    if (!cv.isConnected) { removeEventListener('resize', size); return; }
+    const t = ts / 1000;
+    const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#0e1a3a'); g.addColorStop(1, '#070512'); c.fillStyle = g; c.fillRect(0, 0, W, H);
+    for (let i = 0; i < 5; i++) { const x = (i / 5) * W + Math.sin(t * 0.2 + i) * 60; const lg = c.createLinearGradient(x, 0, x + 140, H); lg.addColorStop(0, 'rgba(120,180,255,.07)'); lg.addColorStop(1, 'rgba(120,180,255,0)'); c.fillStyle = lg; c.beginPath(); c.moveTo(x, 0); c.lineTo(x + 70, 0); c.lineTo(x + 260, H); c.lineTo(x + 120, H); c.fill(); }
+    for (let i = 0; i < 26; i++) { const x = hash(i, 5) * W + Math.sin(t + i) * 8, y = H - ((hash(i, 6) * H + t * (20 + hash(i, 7) * 30)) % H); c.strokeStyle = 'rgba(200,230,255,.25)'; c.beginPath(); c.arc(x, y, 2 + hash(i, 8) * 4, 0, 7); c.stroke(); }
+    const fs = W < 640 ? 6 : 8; c.font = `600 ${fs}px ${MONO}`; c.textBaseline = 'top';
+    for (const F of fish) {
+      F.x += F.v / 60; const m = F.S * 3;
+      if (F.v > 0 && F.x > W + m) F.x = -m; if (F.v < 0 && F.x < -m) F.x = W + m;
+      drawFish(c, F.f, F.x, F.y + Math.sin(t * 0.8 + F.ph) * 14, F.S, Math.sign(F.v), Math.cos(t * 0.8 + F.ph) * 0.12 * Math.sign(F.v), t, { cw: fs * 0.62, ch: fs, tick: Math.floor(t * 8), swim: 0.7 });
+    }
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
 }
 
 // ---------------------------------------------------------------- main loop
