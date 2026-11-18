@@ -756,6 +756,7 @@ function roomLayout() {
   return { desk, slots, shelves, floorY, dresserTop };
 }
 function drawRoom(t) {
+  if (roomNow().scene === 'matrix') return drawServerRoom(t);
   const c = rctx, dpr = DPR_R(), w = RW, h = RH; if (!w) return;
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   const L = roomLayout(), FY = L.floorY, vp = { x: w / 2, y: FY - (h - FY) * 1.6 };
@@ -1225,13 +1226,14 @@ $('#v-friends').onclick = (ev) => {
   }
 };
 
-let roomCat = 'wall';
+let roomCat = 'scene';
 function renderRoom() {
   const w = [...G.wall].reverse(), cat = ROOM_OPTS[roomCat];
   $('#room-wall').innerHTML = `
     <h2>Personnaliser ma chambre</h2>
     <p class="sub">Change les murs, la vue, le sol… Ce que tu achètes reste à toi pour toujours.</p>
     <div class="pills">${Object.entries(ROOM_OPTS).map(([k, C]) => `<button class="pill ${k === roomCat ? 'on' : ''}" data-rcat="${k}">${C.label}</button>`).join('')}</div>
+    ${G.room.scene === 'matrix' && roomCat !== 'scene' ? '<p class="sub">Ces options changent la chambre cosy. Tu es en ce moment dans la salle serveur (onglet Décor).</p>' : ''}
     <div class="opts">${Object.entries(cat.opts).map(([id, o]) => { const own = !o.price || G.owned.includes(roomCat + ':' + id), on = G.room[roomCat] === id; return `
       <button class="opt ${on ? 'on' : ''}" data-ropt="${id}" ${!own && G.octets < o.price ? 'disabled' : ''}><span class="sw" style="background:${o.sw}"></span><b>${esc(o.name)}</b><small>${on ? 'Choisi ✓' : own ? 'Choisir' : fmt(o.price) + ' octets'}</small></button>`; }).join('')}</div>
     <h2 style="margin-top:34px">Mon mur de photos</h2>

@@ -1,7 +1,7 @@
 'use strict';
 // ============ first visit, right after sign up: your room, your first tank, a free egg, referral ============
 const START_OCTETS = 750;
-const ONB_ROOM = { wall: ['violet', 'rose', 'menthe', 'peche', 'etoile'], window: ['nuit', 'jour', 'coucher', 'pluie'], floor: ['parquet', 'clair', 'moquette', 'beton'], furniture: ['bois', 'blanc', 'noir'] };
+const ONB_ROOM = { scene: ['chambre', 'matrix'], wall: ['violet', 'rose', 'menthe', 'peche', 'etoile'], window: ['nuit', 'jour', 'coucher', 'pluie'], floor: ['parquet', 'clair', 'moquette', 'beton'], furniture: ['bois', 'blanc', 'noir'] };
 const ONB_STEPS = [['room', 'Ta chambre'], ['tank', 'Ton aquarium'], ['egg', 'Ton cadeau'], ['ref', 'Parrainage']];
 let ONB = null;
 
@@ -33,7 +33,7 @@ function onbRoom(box) {
   box.innerHTML = `<h1>Installe ta chambre</h1>
     <p class="sub">Salut ${esc(NET.me ? NET.me.name : '')} ! Choisis le style de ta chambre. Tu pourras tout changer plus tard (et débloquer d’autres styles).</p>
     <div class="onb-room"><canvas id="onb-prev"></canvas>
-      <div class="onb-opts">${Object.entries(ONB_ROOM).map(([cat, ids]) => `
+      <div class="onb-opts">${Object.entries(ONB_ROOM).filter(([cat]) => cat === 'scene' || ONB.room.scene !== 'matrix').map(([cat, ids]) => `
         <div><b>${ROOM_OPTS[cat].label}</b><div class="sws">${ids.map((id) => `<button class="sw ${ONB.room[cat] === id ? 'on' : ''}" data-cat="${cat}" data-id="${id}" title="${esc(ROOM_OPTS[cat].opts[id].name)}" style="background:${ROOM_OPTS[cat].opts[id].sw}"></button>`).join('')}</div>
         <small>${esc(ROOM_OPTS[cat].opts[ONB.room[cat]].name)}</small></div>`).join('')}</div></div>
     <div class="onb-acts"><button class="btn pink" id="onb-next">Continuer</button></div>`;
@@ -42,7 +42,7 @@ function onbRoom(box) {
     if (b) { ONB.room[b.dataset.cat] = b.dataset.id; const y = document.querySelector('.start').scrollTop; onbRoom(box); document.querySelector('.start').scrollTop = y; }
     if (ev.target.id === 'onb-next') onbGo('tank');
   };
-  const cv = $('#onb-prev'), loop = (ts) => { if (!cv.isConnected) return; drawRoomPreview(cv, ts / 1000); requestAnimationFrame(loop); };
+  const cv = $('#onb-prev'), loop = (ts) => { if (!cv.isConnected) return; if (ONB.room.scene === 'matrix') { const F = fitCanvas(cv); if (F) drawServerPreview(F.c, F.w, F.h, ts / 1000); } else drawRoomPreview(cv, ts / 1000); requestAnimationFrame(loop); };
   requestAnimationFrame(loop);
 }
 function drawRoomPreview(cv, t) {

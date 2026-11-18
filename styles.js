@@ -66,6 +66,10 @@ function drawParticles(c, g, Lk, t, mini) {
 
 // ---------------------------------------------------------------- the bedroom
 const ROOM_OPTS = {
+  scene: { label: 'Décor', opts: {
+    chambre: { name: 'Chambre cosy', price: 0, sw: 'linear-gradient(#3d2c58 60%,#5a3d2b 60%)' },
+    matrix:  { name: 'Salle serveur Matrix', price: 0, sw: 'repeating-linear-gradient(90deg,rgba(0,255,90,.55) 0 2px,transparent 2px 9px),#020a04' },
+  } },
   wall: { label: 'Murs', opts: {
     violet: { name: 'Violet nuit', price: 0, sw: 'linear-gradient(#2c2145,#3d2c58)', c: ['#2c2145', '#3d2c58'], pat: 'stripes' },
     rose:   { name: 'Rose poudré', price: 300, sw: 'linear-gradient(#5a2f4f,#7a3d63)', c: ['#5a2f4f', '#7a3d63'], pat: 'stripes' },
@@ -114,7 +118,7 @@ const ROOM_OPTS = {
     aucun: { name: 'Pas de tapis', price: 0, sw: 'linear-gradient(#333,#222)', col: null },
   } },
 };
-const ROOM_DEFAULT = { wall: 'violet', window: 'nuit', floor: 'parquet', lights: 'multi', furniture: 'bois', rug: 'rose' };
+const ROOM_DEFAULT = { scene: 'chambre', wall: 'violet', window: 'nuit', floor: 'parquet', lights: 'multi', furniture: 'bois', rug: 'rose' };
 let ROOM_PREVIEW = null; // used by the first-visit room picker, before a game exists
 const roomNow = () => ROOM_PREVIEW || (G && G.room) || ROOM_DEFAULT;
 function roomOpt(cat) { const id = roomNow()[cat] || ROOM_DEFAULT[cat]; return ROOM_OPTS[cat].opts[id] || ROOM_OPTS[cat].opts[ROOM_DEFAULT[cat]]; }
