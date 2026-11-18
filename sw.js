@@ -2,7 +2,7 @@
 // Pages: network first (always the latest version), cache as a fallback.
 // Scripts, styles, icons, fonts: served from cache, refreshed in the background.
 // The server (/api) is never cached.
-const CACHE = 'aquarium-v1';
+const CACHE = 'aquarium-v2';
 const CORE = ['/', '/index.html', '/style.css', '/data.js', '/fish.js', '/deco.js', '/styles.js', '/game.js', '/account.js', '/onboard.js', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
