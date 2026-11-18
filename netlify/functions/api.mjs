@@ -12,7 +12,9 @@ const MAX_SAVE = 4_000_000, MAX_FRIENDS = 200, MAX_GIFTS = 50, REF_DAYS = 7;
 const refEgg = () => ({ tier: 'e2', hue: Math.floor(Math.random() * 360), pat: 'stripes', name: 'Œuf de parrainage' });
 
 // 42 sign-in (OAuth): the app keys live in Netlify env vars FT_UID / FT_SECRET
-const ft42On = () => !!(process.env.FT_UID && process.env.FT_SECRET);
+// the app id is public anyway (it shows in the 42 sign-in address); only the secret stays in the env
+const FT_UID = process.env.FT_UID || 'u-s4t2ud-3af0c0efd79e44e5494abd7122eab4108af39d5afd05ccefd74c60754373aec6';
+const ft42On = () => !!(FT_UID && process.env.FT_SECRET);
 const ftRedirect = (url) => process.env.FT_REDIRECT || url.origin + '/api/42/callback';
 const backTo = (url, frag) => new Response(null, { status: 302, headers: { location: url.origin + '/#' + new URLSearchParams(frag).toString(), 'cache-control': 'no-store' } });
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -110,7 +112,7 @@ export default async (req) => {
       if (mode === 'link') { const me0 = await auth(s, req); if (!me0) return fail('Connecte-toi d’abord', 401); uid = me0.id; }
       const state = randomBytes(18).toString('base64url');
       await s.setJSON('oauth/' + state, { mode, uid, exp: Date.now() + 10 * 60e3 });
-      const q = new URLSearchParams({ client_id: process.env.FT_UID, redirect_uri: ftRedirect(url), response_type: 'code', scope: 'public', state });
+      const q = new URLSearchParams({ client_id: FT_UID, redirect_uri: ftRedirect(url), response_type: 'code', scope: 'public', state });
       return json({ url: 'https://api.intra.42.fr/oauth/authorize?' + q });
     }
     if (path === '42/callback' && M === 'GET') {
@@ -119,7 +121,7 @@ export default async (req) => {
       const O = /^[A-Za-z0-9_-]{10,}$/.test(st) ? await s.get('oauth/' + st, { type: 'json' }) : null;
       if (O) await s.delete('oauth/' + st);
       if (!O || O.exp < Date.now() || !code) return backTo(url, { e42: 'Le lien 42 a expiré, réessaie.' });
-      const tr = await fetch('https://api.intra.42.fr/oauth/token', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ grant_type: 'authorization_code', client_id: process.env.FT_UID, client_secret: process.env.FT_SECRET, code, redirect_uri: ftRedirect(url), state: st }) });
+      const tr = await fetch('https://api.intra.42.fr/oauth/token', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ grant_type: 'authorization_code', client_id: FT_UID, client_secret: process.env.FT_SECRET, code, redirect_uri: ftRedirect(url), state: st }) });
       if (!tr.ok) return backTo(url, { e42: '42 a refusé la connexion, réessaie.' });
       const { access_token } = await tr.json();
       const mr = await fetch('https://api.intra.42.fr/v2/me', { headers: { authorization: 'Bearer ' + access_token } });
