@@ -190,19 +190,19 @@ function renderFriends() {
     ${NET.results ? `<div class="grid">${NET.results.map((c) => friendCard(c, `<button class="btn small" data-prof="${esc(c.id)}">Voir</button>${relBtn(c)}`)).join('') || '<p class="sub">Personne trouvé·e avec ce nom.</p>'}</div>` : ''}
     ${L && (NET.trades || []).length ? `<h2>Propositions d’échange</h2><div class="trades">${NET.trades.map((t) => { const mineF = G.fish.find((f) => f.id === t.want.id); return `
       <div class="trade"><p><b>${esc(t.fromName)}</b> te propose :</p>
-        <div class="swap"><div><canvas data-tg="${t.id}"></canvas><b>${esc(t.give.name)}</b><small>${esc(SPECIES_BY_ID[t.give.sp]?.name || '?')}</small></div><span class="arrow">⇄</span>
-        <div><canvas data-tw="${t.id}"></canvas><b>${esc(t.want.name)}</b><small>${mineF ? 'ton poisson' : 'tu ne l’as plus'}</small></div></div>
+        <div class="swap"><div><canvas data-tg="${t.id}"></canvas><b>${esc(fname(t.give))}</b><small>${esc(SPECIES_BY_ID[t.give.sp]?.name || '?')}</small></div><span class="arrow">⇄</span>
+        <div><canvas data-tw="${t.id}"></canvas><b>${esc(fname(t.want))}</b><small>${mineF ? 'ton poisson' : 'tu ne l’as plus'}</small></div></div>
         ${t.msg ? `<p class="meta">« ${esc(t.msg)} »</p>` : ''}
         <div class="row">${mineF ? `<button class="btn green" data-tacc="${t.id}">Accepter</button>` : ''}<button class="btn" data-tdec="${t.id}">Refuser</button></div></div>`; }).join('')}</div>` : ''}
     ${L && NET.gifts.length ? `<h2>Cadeaux reçus</h2><div class="grid">${NET.gifts.map((g) => g.type === 'egg' ? `<div class="item"><canvas class="egg" data-gift="${g.id}"></canvas><div class="name">${esc(g.egg.name)}</div><div class="meta">Parrainage : ${esc(g.msg || 'de la part de ' + g.from)}</div><button class="btn green" data-claim="${g.id}">Récupérer l’œuf</button></div>`
-      : `<div class="item"><canvas data-gift="${g.id}"></canvas><div class="name">${esc(g.fish.name)}</div><div class="meta">${esc(SPECIES_BY_ID[g.fish.sp]?.name || '?')} · de la part de <b>${esc(g.from)}</b></div>${g.msg ? `<div class="meta">« ${esc(g.msg)} »</div>` : ''}<button class="btn green" data-claim="${g.id}">Accueillir</button></div>`).join('')}</div>` : ''}
+      : `<div class="item"><canvas data-gift="${g.id}"></canvas><div class="name">${esc(fname(g.fish))}</div><div class="meta">${esc(SPECIES_BY_ID[g.fish.sp]?.name || '?')} · de la part de <b>${esc(g.from)}</b></div>${g.msg ? `<div class="meta">« ${esc(g.msg)} »</div>` : ''}<button class="btn green" data-claim="${g.id}">Accueillir</button></div>`).join('')}</div>` : ''}
     ${L && NET.reqIn.length ? `<h2>Demandes reçues</h2><div class="grid">${NET.reqIn.map((c) => friendCard(c, `<button class="btn green small" data-acc="${esc(c.id)}">Accepter</button><button class="btn small" data-dec="${esc(c.id)}">Refuser</button>`)).join('')}</div>` : ''}
     ${L ? `<h2>${NET.friends.length ? `${NET.friends.length} ami·e${NET.friends.length > 1 ? 's' : ''}` : 'Pas encore d’ami·es'}</h2>
       ${NET.friends.length ? `<div class="grid">${NET.friends.map((c) => friendCard(c, `<button class="btn small" data-prof="${esc(c.id)}">Voir sa vitrine</button><button class="btn pink small" data-gift-to="${esc(c.id)}">Envoyer un poisson</button>`)).join('')}</div>` : '<p class="sub">Cherche quelqu’un au-dessus, ou envoie ton lien d’invitation.</p>'}
       ${NET.reqOut.length ? `<p class="sub">En attente : ${NET.reqOut.map((c) => `<a href="#" data-prof="${esc(c.id)}">${esc(c.name)}</a>`).join(', ')}</p>` : ''}` : ''}
     <details class="codes"><summary>Échanger un poisson par code (sans compte)</summary>
       <p class="sub">Choisis un poisson : il quitte ton aquarium et tu obtiens un code à envoyer (message, DM…).</p>
-      <div class="grid">${G.fish.map((f) => `<div class="item"><canvas data-paint="${f.id}"></canvas><div class="name">${esc(f.name)}</div><div class="meta">${esc(spName(f))} · ${stage(f.growth)}</div><button class="btn pink" data-send="${f.id}">Envoyer</button></div>`).join('') || '<p class="sub">Aucun poisson à envoyer</p>'}</div>
+      <div class="grid">${G.fish.map((f) => `<div class="item"><canvas data-paint="${f.id}"></canvas><div class="name">${esc(fname(f))}</div><div class="meta">${esc(spName(f))} · ${stage(f.growth)}</div><button class="btn pink" data-send="${f.id}">Envoyer</button></div>`).join('') || '<p class="sub">Aucun poisson à envoyer</p>'}</div>
       <h3>Recevoir</h3><textarea id="f-code" placeholder="AQUA1.…"></textarea>
       <p><button class="btn green" id="f-get">Accueillir le poisson</button></p></details>
   </div>`;
@@ -266,7 +266,7 @@ function giftPicker(to) {
   const c = NET.friends.find((x) => x.id === to); if (!c) return;
   if (!G.fish.length) return openModal(`<h3>Aucun poisson</h3><p>Fais d’abord éclore un œuf !</p><div class="acts"><button class="btn" id="m-x">OK</button></div>`), ($('#m-x').onclick = closeModal);
   openModal(`<h3>Envoyer à ${esc(c.name)}</h3><p>Le poisson quitte ton aquarium et arrive dans sa boîte à cadeaux. Sa photo reste dans ta chambre.</p>
-    <div class="pickfish">${G.fish.map((f) => `<button data-gf="${f.id}"><canvas data-paint="${f.id}"></canvas><b>${esc(f.name)}</b><small>${esc(spName(f))}</small></button>`).join('')}</div>
+    <div class="pickfish">${G.fish.map((f) => `<button data-gf="${f.id}"><canvas data-paint="${f.id}"></canvas><b>${esc(fname(f))}</b><small>${esc(spName(f))}</small></button>`).join('')}</div>
     <input type="text" id="g-msg" maxlength="120" placeholder="Un petit mot (optionnel)">
     <div class="acts"><button class="btn" id="m-x">Annuler</button></div>`);
   paintAll('#modal-box', (id) => G.fish.find((f) => f.id === id));
@@ -289,9 +289,9 @@ function tradePicker(u, i) {
   if (!G.fish.length) return openModal(`<h3>Aucun poisson à proposer</h3><p>Fais d’abord éclore un œuf !</p><div class="acts"><button class="btn" id="m-x">OK</button></div>`), ($('#m-x').onclick = closeModal);
   const ws = SPECIES_BY_ID[want.sp];
   openModal(`<h3>Échanger avec ${esc(u.name)}</h3>
-    <div class="swap"><div><canvas id="t-want"></canvas><b>${esc(want.name)}</b><small>${esc(ws?.name || '?')} · <span style="color:${RARITIES[ws?.r || 'C'].color}">${RARITIES[ws?.r || 'C'].name}</span></small></div></div>
+    <div class="swap"><div><canvas id="t-want"></canvas><b>${esc(fname(want))}</b><small>${esc(ws?.name || '?')} · <span style="color:${RARITIES[ws?.r || 'C'].color}">${RARITIES[ws?.r || 'C'].name}</span></small></div></div>
     <p>Choisis le poisson que tu proposes en échange. Il part tout de suite. Si ${esc(u.name)} refuse, il te revient dans tes cadeaux.</p>
-    <div class="pickfish">${G.fish.map((f) => { const r = SPECIES_BY_ID[f.sp].r; return `<button data-tf="${f.id}"><canvas data-paint="${f.id}"></canvas><b>${esc(f.name)}</b><small>${esc(spName(f))}</small><small style="color:${RARITIES[r].color}">${RARITIES[r].name}</small></button>`; }).join('')}</div>
+    <div class="pickfish">${G.fish.map((f) => { const r = SPECIES_BY_ID[f.sp].r; return `<button data-tf="${f.id}"><canvas data-paint="${f.id}"></canvas><b>${esc(fname(f))}</b><small>${esc(spName(f))}</small><small style="color:${RARITIES[r].color}">${RARITIES[r].name}</small></button>`; }).join('')}</div>
     <input type="text" id="t-msg" maxlength="120" placeholder="Un petit mot (optionnel)">
     <div class="acts"><button class="btn" id="m-x">Annuler</button></div>`);
   paintFish($('#t-want'), want); paintAll('#modal-box', (id) => G.fish.find((f) => f.id === id));
@@ -323,7 +323,7 @@ async function tradeAnswer(id, yes) {
       const f = { id: uid(), tank: T.id, sp: SPECIES_BY_ID[o.sp] ? o.sp : mine.sp, mut: MUTATIONS[o.mut] ? o.mut : null, alt: !!o.alt, jit: clamp(+o.jit || 0, -20, 20), seed: +o.seed || 1, size: clamp(+o.size || 1, 0.8, 1.2), growth: clamp(+o.growth || 0.1, 0.04, 1), name: String(o.name || 'Échange').slice(0, 20), fed: +o.fed || 0, born: now(), from: t.fromName };
       G.fish.push(f); G.codex[f.sp] = true; takePhoto(f, true);
       log(`Échange fait : ${f.name} arrive de chez ${t.fromName} !`);
-      openModal(`<h3>Échange réussi !</h3><p><b>${esc(f.name)}</b> (${esc(spName(f))}) a rejoint ${esc(tankName(T))}. ${esc(mine.name)} part chez ${esc(t.fromName)}.</p><canvas id="m-fish"></canvas><div class="acts"><button class="btn pink" id="m-x">Voir l’aquarium</button></div>`);
+      openModal(`<h3>Échange réussi !</h3><p><b>${esc(fname(f))}</b> (${esc(spName(f))}) a rejoint ${esc(tankName(T))}. ${esc(mine.name)} part chez ${esc(t.fromName)}.</p><canvas id="m-fish"></canvas><div class="acts"><button class="btn pink" id="m-x">Voir l’aquarium</button></div>`);
       paintFish($('#m-fish'), f); $('#m-x').onclick = () => { closeModal(); G.cur = T.id; go('aqua'); };
     } else log(`Proposition de ${t.fromName} refusée, son poisson lui revient.`);
     save(); hud(); upload(true); renderFriends();
@@ -349,7 +349,7 @@ async function claimGift(id) {
     G.fish.push(f); G.codex[f.sp] = true; takePhoto(f, true);
     NET.gifts = NET.gifts.filter((x) => x.id !== id);
     log(`${f.name} est arrivé·e de chez ${g.from} !`); save(); hud(); upload(true); renderFriends();
-    openModal(`<h3>Bienvenue ${esc(f.name)} !</h3><p>Un cadeau de <b>${esc(g.from)}</b>. ${esc(spName(f))} a rejoint ${esc(tankName(T))}.</p><canvas id="m-fish"></canvas><div class="acts"><button class="btn pink" id="m-x">Voir l’aquarium</button></div>`);
+    openModal(`<h3>Bienvenue ${esc(fname(f))} !</h3><p>Un cadeau de <b>${esc(g.from)}</b>. ${esc(spName(f))} a rejoint ${esc(tankName(T))}.</p><canvas id="m-fish"></canvas><div class="acts"><button class="btn pink" id="m-x">Voir l’aquarium</button></div>`);
     paintFish($('#m-fish'), f);
     $('#m-x').onclick = () => { closeModal(); G.cur = T.id; go('aqua'); };
   } catch (e) { log(e.message); await refreshMe(); renderFriends(); }
@@ -390,12 +390,12 @@ function renderProfile() {
     <h2>${mine ? 'Ma vitrine' : 'Sa vitrine'}</h2>
     <p class="sub">${mine ? (G.showcase && G.showcase.length ? 'Les poissons que tu as choisi de montrer.' : 'Tes poissons les plus précieux, choisis automatiquement. Tu peux choisir toi-même plus bas.') : 'Ses plus beaux poissons.'}</p>
     <div class="vitrine">${sc.map((f, i) => { const R = RARITIES[f.r || SPECIES_BY_ID[f.sp]?.r] || RARITIES.C, mu = f.mut && MUTATIONS[f.mut]; return `
-      <div class="vfish" style="--rc:${R.color}"><canvas data-vf="${i}"></canvas><b>${esc(f.name)}</b><small>${esc(SPECIES_BY_ID[f.sp]?.name || '?')}</small>
+      <div class="vfish" style="--rc:${R.color}"><canvas data-vf="${i}"></canvas><b>${esc(fname(f))}</b><small>${esc(SPECIES_BY_ID[f.sp]?.name || '?')}</small>
       <div class="row"><span class="tag" style="color:${R.color}">${R.name}</span>${mu ? `<span class="tag" style="color:${mu.color}">${mu.name}</span>` : ''}${!mine && rel === 'friend' && f.id ? `<button class="btn small pink" data-trade="${i}">Proposer un échange</button>` : ''}</div></div>`; }).join('') || '<p class="sub">Vitrine vide pour l’instant.</p>'}</div>
     ${(p.tanks || []).length ? `<h2>${mine ? 'Mes aquariums' : 'Ses aquariums'} · ${p.tanks.length}</h2><div class="ptanks">${p.tanks.map((t, i) => `
       <div class="ptank">${mine ? `<canvas class="tlive" data-ltank="${i}"></canvas>` : `<canvas class="tankprev" data-ptank="${i}"></canvas>`}
         <div class="ptinfo"><div><b>${esc(t.name || TANKS[t.type]?.name || t.type)}</b><small>${esc(TANK_SKINS[t.skin]?.name || 'Classique')} · ${t.n}${t.cap ? '/' + t.cap : ''} poisson${t.n > 1 ? 's' : ''}</small></div>${mine ? `<button class="btn small" data-gotank="${i}">Y aller</button>` : ''}</div>
-        ${!mine && (t.fish || []).length ? `<div class="ptfish">${t.fish.map((f, j) => `<canvas title="${esc(f.name)}" data-ptf="${i}-${j}"></canvas>`).join('')}</div>` : ''}
+        ${!mine && (t.fish || []).length ? `<div class="ptfish">${t.fish.map((f, j) => `<canvas title="${esc(fname(f))}" data-ptf="${i}-${j}"></canvas>`).join('')}</div>` : ''}
       </div>`).join('')}</div>` : ''}
     ${mine ? `<h2>Modifier mon profil</h2>
       <form id="p-edit" class="form wide">
@@ -413,7 +413,7 @@ function renderProfile() {
         <label>Nouveau mot de passe<input type="password" name="newPass" autocomplete="new-password" minlength="6" required></label>
         <p class="err" id="pp-err"></p><div class="row"><button class="btn">Enregistrer le mot de passe</button></div></form>
       <h2>Choisir ma vitrine</h2><p class="sub">Touche jusqu’à 6 poissons à montrer (sinon on prend les plus précieux).</p>
-      <div class="pickfish wide">${G.fish.map((f) => `<button data-pin="${f.id}" class="${(G.showcase || []).includes(f.id) ? 'on' : ''}"><canvas data-paint="${f.id}"></canvas><b>${esc(f.name)}</b><small>${esc(spName(f))}</small></button>`).join('') || '<p class="sub">Pas encore de poissons.</p>'}</div>
+      <div class="pickfish wide">${G.fish.map((f) => `<button data-pin="${f.id}" class="${(G.showcase || []).includes(f.id) ? 'on' : ''}"><canvas data-paint="${f.id}"></canvas><b>${esc(fname(f))}</b><small>${esc(spName(f))}</small></button>`).join('') || '<p class="sub">Pas encore de poissons.</p>'}</div>
       <p style="margin-top:28px"><button class="btn" id="logout">Me déconnecter</button></p>` : ''}
   </div>`;
   requestAnimationFrame(() => {

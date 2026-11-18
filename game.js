@@ -48,7 +48,9 @@ function migrate(s) {
   for (const e of s.eggs) if (!ids.has(e.tank)) e.tank = s.tanks[0].id;
   return s;
 }
-function save() { if (!G) return; G.last = now(); try { localStorage.setItem(KEY, JSON.stringify(G)); } catch {} }
+// a fish has no nickname: it is called by its function / project
+function fixNames() { for (const L of [G.fish, G.wall]) for (const f of L || []) if (SPECIES_BY_ID[f.sp]) f.name = SPECIES_BY_ID[f.sp].name; }
+function save() { if (!G) return; fixNames(); G.last = now(); try { localStorage.setItem(KEY, JSON.stringify(G)); } catch {} }
 function load() { try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) return migrate(s); } catch {} return null; }
 
 const tankById = (id) => G && G.tanks.find((T) => T.id === id);
@@ -105,7 +107,8 @@ function nextStage(f) {
 }
 const prog = (p) => `<span class="prog"><i style="width:${Math.round(clamp(p, 0, 1) * 100)}%"></i></span>`;
 function fmtAge(ms) { const m = Math.floor(ms / 60e3); if (m < 1) return 'quelques secondes'; if (m < 60) return `${m} min`; const h = Math.floor(m / 60); if (h < 24) return `${h} h ${String(m % 60).padStart(2, '0')}`; return `${Math.floor(h / 24)} j ${h % 24} h`; }
-function spName(f) { return SPECIES_BY_ID[f.sp].name + (f.alt ? ' (variante)' : ''); }
+const fname = (f) => (f && SPECIES_BY_ID[f.sp] ? SPECIES_BY_ID[f.sp].name : (f && f.name) || '?');
+function spName(f) { const sp = SPECIES_BY_ID[f.sp]; return (sp.src || sp.name) + (f.alt ? ' · variante' : ''); }
 
 function makeShop() {
   const eggs = [];
@@ -363,21 +366,17 @@ function nextName() {
   const f = q.f, sp = SPECIES_BY_ID[f.sp], R = RARITIES[sp.r];
   openModal(`
     <h3>Un œuf a éclos !</h3>
-    <p>C’est un·e <b style="color:${R.color}">${esc(spName(f))}</b></p>
+    <p>C’est <b style="color:${R.color};font-size:1.3em">${esc(sp.name)}</b> <small>(${esc(sp.src || '')})</small></p>
     <div>${tagsHtml(f)}${q.isNew ? '<span class="tag" style="color:var(--mint)">nouveau dans le codex</span>' : ''}</div>
     <canvas id="m-fish"></canvas>
-    <p>Comment tu l’appelles ?</p>
-    <input type="text" id="m-name" maxlength="20" placeholder="${esc(pick(['Bug', 'Pixel', 'Glitchou', 'Segfault', 'Byte', 'Nibble', 'Cookie', 'Lambda', 'Patch', 'Ping', 'Sudo', 'Kernel', 'Tux', 'Wifi', 'Bubulle']))}">
-    <div class="acts"><button class="btn pink" id="m-ok">Le nommer et le prendre en photo</button></div>`);
+    <div class="acts"><button class="btn pink" id="m-ok">Le prendre en photo</button></div>`);
   paintFish($('#m-fish'), f, { growth: 0.5 });
   const done = () => {
-    f.name = ($('#m-name').value.trim() || $('#m-name').placeholder).slice(0, 20);
+    f.name = sp.name;
     takePhoto(f, true);
-    closeModal(); log(`${f.name} est né·e ! (${spName(f)})`);
+    closeModal(); log(`${f.name} est né·e !`);
   };
   $('#m-ok').onclick = done;
-  $('#m-name').onkeydown = (ev) => { if (ev.key === 'Enter') done(); };
-  setTimeout(() => $('#m-name').focus(), 50);
 }
 function takePhoto(f, first) {
   const prev = G.wall.find((w) => w.id === f.id);
@@ -386,10 +385,6 @@ function takePhoto(f, first) {
   const fl = $('#flash'); fl.classList.add('on'); setTimeout(() => fl.classList.remove('on'), 60);
   if (!first) log(`Clic ! Nouvelle photo de ${f.name} (${stage(f.growth)}) accrochée dans ta chambre`);
   save(); dotTab('room');
-}
-function rename(f, v) {
-  v = String(v || '').trim().slice(0, 20); if (!v) return false;
-  f.name = v; const w = G.wall.find((x) => x.id === f.id); if (w) w.name = v; save(); return true;
 }
 
 // ---------------------------------------------------------------- drawing a tank (in its world units)
@@ -1067,7 +1062,7 @@ function renderFiches() {
         <article class="sheet" id="fiche-${f.id}">
           <canvas data-paint="${f.id}"></canvas>
           <div class="sheet-body">
-            <div class="name-row"><input type="text" value="${esc(f.name)}" maxlength="20" data-name="${f.id}" aria-label="Nom"><button class="btn small" data-rename="${f.id}">OK</button></div>
+            <div class="name big">${esc(f.name)}</div>
             <div class="sp">${esc(spName(f))}</div>
             <div>${tagsHtml(f)}</div>
             <dl>
@@ -1099,10 +1094,7 @@ $('#room-wall').onclick = (ev) => {
 $('#v-fish').onclick = (ev) => {
   const p = ev.target.closest('[data-photo]');
   if (p) { const f = G.fish.find((x) => x.id === p.dataset.photo); if (f) { takePhoto(f); renderFiches(); } }
-  const r = ev.target.closest('[data-rename]');
-  if (r) { const f = G.fish.find((x) => x.id === r.dataset.rename), inp = $(`[data-name="${r.dataset.rename}"]`); if (f && rename(f, inp.value)) { log(`Renommé : ${f.name}`); r.textContent = 'OK ✓'; } }
 };
-$('#v-fish').addEventListener('keydown', (ev) => { const i = ev.target.closest('[data-name]'); if (i && ev.key === 'Enter') { const f = G.fish.find((x) => x.id === i.dataset.name); if (f && rename(f, i.value)) { log(`Renommé : ${f.name}`); i.blur(); } } });
 $('#v-fish').addEventListener('change', (ev) => {
   const s = ev.target.closest('[data-move]'); if (!s) return;
   const f = G.fish.find((x) => x.id === s.dataset.move), T = tankById(s.value);
@@ -1491,7 +1483,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) save(
 addEventListener('pagehide', save);
 
 $('#b-move').onclick = () => moveFishModal();
-G = load();
+G = load(); if (G) fixNames();
 // coming back from the 42 sign-in page: the server puts the result in the address (#t42=token, #e42=error, #l42=login)
 const H42 = (() => {
   const h = new URLSearchParams(location.hash.slice(1));

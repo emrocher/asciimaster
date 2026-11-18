@@ -38,7 +38,7 @@ function reqCard(r, t) {
   const base = Math.round(fishValue(f)), p = reqPrice(r, t), prev = reqPrice(r, t - 60e3), pct = Math.round((p / base - 1) * 100);
   const pos = clamp(p / base / 2, 0.02, 0.98) * 100, verdict = pct >= 25 ? 'Excellente affaire' : pct >= 5 ? 'Bonne affaire' : pct > -5 ? 'Au prix normal' : pct > -25 ? 'Pas rentable' : 'Arnaque !';
   return `<div class="req ${pct >= 5 ? 'good' : pct > -5 ? 'even' : 'bad'}">
-    <div class="rq-top"><span class="av">${esc(c.avatar)}</span><div><b>${esc(c.name)}</b> veut <b>${esc(f.name)}</b><small>${esc(spName(f))} · ${stage(f.growth)} · expire dans <span data-rend="${r.until}">${left(r.until - t)}</span></small></div><canvas data-paint="${f.id}"></canvas></div>
+    <div class="rq-top"><span class="av">${esc(c.avatar)}</span><div><b>${esc(c.name)}</b> veut <b>${esc(fname(f))}</b><small>${esc(spName(f))} · ${stage(f.growth)} · expire dans <span data-rend="${r.until}">${left(r.until - t)}</span></small></div><canvas data-paint="${f.id}"></canvas></div>
     <div class="rq-price"><span>Sa proposition</span><b>${fmt(p)} o <i>${p > prev ? '▲' : p < prev ? '▼' : ''}</i></b><em>${verdict} · ${pct > 0 ? '+' : ''}${pct} %</em></div>
     <div class="vbar"><span class="vbase" style="left:50%"><small>valeur ~${fmt(base)} o</small></span><span class="vmark" style="left:${pos}%"></span></div>
     <div class="vscale"><span>0</span><span>${fmt(base * 2)} o</span></div>
@@ -75,11 +75,11 @@ function aucHTML() {
   if (!logged()) return `<p class="sub">Les enchères se font entre joueurs : connecte-toi pour vendre ou enchérir.</p><button class="btn pink" data-auth="signup">Créer un compte</button>`;
   const L = MK.auctions, me = NET.me.id, wins = NET.gifts.filter((g) => g.auction);
   return `<div class="row between"><p class="sub">Mets un poisson en vente : les autres joueurs enchérissent, le plus offrant l’emporte à la fin du temps. Si personne n’enchérit, il te revient.</p><button class="btn pink" id="auc-new">Mettre un poisson aux enchères</button></div>
-    ${wins.length ? `<h2>À récupérer</h2><div class="grid">${wins.map((g) => g.type === 'octets' ? '' : `<div class="item"><canvas data-gift="${g.id}"></canvas><div class="name">${esc(g.fish.name)}</div><div class="meta">${esc(g.msg || '')}</div><button class="btn green" data-claim="${g.id}">Récupérer</button></div>`).join('')}</div>` : ''}
+    ${wins.length ? `<h2>À récupérer</h2><div class="grid">${wins.map((g) => g.type === 'octets' ? '' : `<div class="item"><canvas data-gift="${g.id}"></canvas><div class="name">${esc(fname(g.fish))}</div><div class="meta">${esc(g.msg || '')}</div><button class="btn green" data-claim="${g.id}">Récupérer</button></div>`).join('')}</div>` : ''}
     <h2>En cours${L ? ` · ${L.length}` : ''}</h2>
     ${!L ? '<p class="sub">Chargement…</p>' : !L.length ? '<p class="sub">Aucune enchère en cours. Lance la première !</p>' : `<div class="aucgrid">${L.map((a) => { const sp = SPECIES_BY_ID[a.fish.sp], R = RARITIES[sp?.r || 'C'], base = sp ? Math.round(fishValue(a.fish)) : 0, cur = a.bid ? a.bid.amount : a.min, pct = base ? Math.round((cur / base - 1) * 100) : 0, mine = a.seller === me, lead = a.bid && a.bid.by === me; return `
       <div class="auc ${mine ? 'mine' : ''} ${lead ? 'lead' : ''}"><canvas data-auc="${a.id}"></canvas>
-        <div class="name">${esc(a.fish.name)}</div><div class="meta">${esc(sp?.name || '?')} · <span style="color:${R.color}">${R.name}</span></div>
+        <div class="name">${esc(fname(a.fish))}</div><div class="meta">${esc(sp?.name || '?')} · <span style="color:${R.color}">${R.name}</span></div>
         <div class="meta">vendu par <a href="#" data-prof="${esc(a.seller)}">${esc(a.sellerName)}</a> · fin dans <b data-end="${a.end}">${left(a.end - now())}</b></div>
         <div class="bidline"><span>${a.bid ? `offre de <b>${esc(a.bid.name)}</b>` : 'mise de départ'}</span><b class="price">${fmt(cur)} o</b></div>
         <div class="meta">prix de base ~${fmt(base)} o · <span class="${pct <= 0 ? 'g' : 'r'}">${pct > 0 ? '+' : ''}${pct} %</span> · ${a.bids || 0} enchère${(a.bids || 0) > 1 ? 's' : ''}</div>
@@ -91,7 +91,7 @@ function auctionNew() {
   if (!G.fish.length) return openModal('<h3>Aucun poisson</h3><p>Fais d’abord éclore un œuf !</p><div class="acts"><button class="btn" id="m-x">OK</button></div>'), ($('#m-x').onclick = closeModal);
   let pick = null, hours = 6;
   openModal(`<h3>Mettre aux enchères</h3><p>Le poisson quitte ton aquarium pendant la vente.</p>
-    <div class="pickfish">${G.fish.map((f) => `<button data-af="${f.id}"><canvas data-paint="${f.id}"></canvas><b>${esc(f.name)}</b><small>${esc(spName(f))}</small><small>base ~${fmt(Math.round(fishValue(f)))} o</small></button>`).join('')}</div>
+    <div class="pickfish">${G.fish.map((f) => `<button data-af="${f.id}"><canvas data-paint="${f.id}"></canvas><b>${esc(fname(f))}</b><small>${esc(spName(f))}</small><small>base ~${fmt(Math.round(fishValue(f)))} o</small></button>`).join('')}</div>
     <div class="form"><label>Mise de départ (octets)<input type="number" id="a-min" min="1" step="1" placeholder="choisis un poisson"></label></div>
     <p><b>Durée</b></p><div class="skinpick">${[1, 6, 24].map((h) => `<button data-ah="${h}" class="${h === hours ? 'on' : ''}">${h} h</button>`).join('')}</div>
     <p class="err" id="a-err"></p>
@@ -129,7 +129,7 @@ function topHTML() {
   if (!T.list.length) return '<p class="sub">Personne n’a encore de poisson. Reviens bientôt !</p>';
   const card = (x, i) => { const f = x.fish, sp = SPECIES_BY_ID[f.sp], R = RARITIES[sp?.r || 'C'], mu = f.mut && MUTATIONS[f.mut]; return `
     <div class="rare ${i < 3 ? 'podium p' + (i + 1) : ''}"><span class="rank">${i + 1}</span><canvas data-top="${i}"></canvas>
-      <div><div class="name">${esc(f.name)}</div><div class="meta">${esc(sp?.name || '?')}${sp?.src ? ` · ${esc(sp.src)}` : ''}</div>
+      <div><div class="name">${esc(fname(f))}</div><div class="meta">${esc(sp?.name || '?')}${sp?.src ? ` · ${esc(sp.src)}` : ''}</div>
       <div class="row"><span class="tag" style="color:${R.color}">${R.name}</span>${mu ? `<span class="tag" style="color:${mu.color}">${mu.name}</span>` : ''}${f.alt ? '<span class="tag">variante</span>' : ''}</div>
       <div class="meta">à <a href="#" data-prof="${esc(x.ownerId)}">${esc(x.owner)}</a>${x.login42 ? ` <span class="b42">42 · ${esc(x.login42)}</span>` : ''} · ~${fmt(x.score)} o</div></div></div>`; };
   return `<p class="sub">Les poissons les plus précieux de tou·tes les joueur·euses (${T.players} comptes). Mis à jour toutes les 2 minutes.</p>

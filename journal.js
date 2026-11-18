@@ -69,7 +69,7 @@ function bookGo(page, dir) {
 function bookSpecies(id) {
   const s = SPECIES_BY_ID[id], ph = photosOf(id);
   openModal(`<h3>${esc(s.name)}</h3><p class="sub"><span style="color:${RARITIES[s.r].color}">${RARITIES[s.r].name}</span> · ${esc(s.src || '')} · ${ph.length} photo${ph.length > 1 ? 's' : ''}</p>
-    <div class="wall mini">${ph.map((p, i) => `<div class="photo" style="--rot:${((i * 37) % 7) - 3}deg"><canvas data-mp="${i}"></canvas><b>${esc(p.name)}</b><small>${p.alt ? 'variante · ' : ''}${p.mut ? MUTATIONS[p.mut].name + ' · ' : ''}${stage(p.growth)} · ${new Date(p.date).toLocaleDateString('fr-FR')}</small>${p.status ? `<small class="st">${esc(p.status)}</small>` : ''}</div>`).join('')}</div>
+    <div class="wall mini">${ph.map((p, i) => `<div class="photo" style="--rot:${((i * 37) % 7) - 3}deg"><canvas data-mp="${i}"></canvas><b>${esc(fname(p))}</b><small>${p.alt ? 'variante · ' : ''}${p.mut ? MUTATIONS[p.mut].name + ' · ' : ''}${stage(p.growth)} · ${new Date(p.date).toLocaleDateString('fr-FR')}</small>${p.status ? `<small class="st">${esc(p.status)}</small>` : ''}</div>`).join('')}</div>
     <div class="acts"><button class="btn pink" id="m-x">Fermer</button></div>`);
   $('#m-x').onclick = closeModal;
   requestAnimationFrame(() => document.querySelectorAll('#modal-box [data-mp]').forEach((c) => paintFish(c, ph[+c.dataset.mp])));

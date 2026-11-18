@@ -50,7 +50,7 @@ function moveFishModal() {
     const D = tankById(dest), room = D.cap - used(D);
     openModal(`<h3>Déménager depuis ${esc(tankName(from))}</h3>
       <p><b>1.</b> Choisis les poissons</p>
-      <div class="pickfish">${list.map((f) => `<button data-mf="${f.id}" class="${pick.has(f.id) ? 'on' : ''}"><canvas data-paint="${f.id}"></canvas><b>${esc(f.name)}</b><small>${esc(spName(f))}</small></button>`).join('')}</div>
+      <div class="pickfish">${list.map((f) => `<button data-mf="${f.id}" class="${pick.has(f.id) ? 'on' : ''}"><canvas data-paint="${f.id}"></canvas><b>${esc(fname(f))}</b><small>${esc(spName(f))}</small></button>`).join('')}</div>
       <p><b>2.</b> Vers quel aquarium ?</p>
       <div class="skinpick">${others.map((T) => `<button data-md="${T.id}" class="${T.id === dest ? 'on' : ''}" ${used(T) >= T.cap ? 'disabled' : ''}>${esc(tankName(T))} · ${used(T)}/${T.cap}</button>`).join('')}</div>
       <p class="err">${pick.size > room ? `Il reste seulement ${room} place${room > 1 ? 's' : ''} dans ${esc(tankName(D))}.` : ''}</p>
