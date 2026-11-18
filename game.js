@@ -367,7 +367,7 @@ function nextName() {
   openModal(`
     <h3>Un œuf a éclos !</h3>
     <p>C’est <b style="color:${R.color};font-size:1.3em">${esc(sp.name)}</b> <small>(${esc(sp.src || '')})</small></p>
-    <div>${tagsHtml(f)}${q.isNew ? '<span class="tag" style="color:var(--mint)">nouveau dans le codex</span>' : ''}</div>
+    <div>${tagsHtml(f)}${q.isNew ? '<span class="tag" style="color:var(--mint)">nouveau dans le journal</span>' : ''}</div>
     <canvas id="m-fish"></canvas>
     <div class="acts"><button class="btn pink" id="m-ok">Le prendre en photo</button></div>`);
   paintFish($('#m-fish'), f, { growth: 0.5 });
@@ -384,7 +384,7 @@ function takePhoto(f, first) {
   if (prev) Object.assign(prev, shot); else G.wall.push(shot);
   const fl = $('#flash'); fl.classList.add('on'); setTimeout(() => fl.classList.remove('on'), 60);
   if (!first) log(`Clic ! Nouvelle photo de ${f.name} (${stage(f.growth)}) accrochée dans ta chambre`);
-  save(); dotTab('room');
+  save(); dotTab('codex');
 }
 
 // ---------------------------------------------------------------- drawing a tank (in its world units)
@@ -1083,7 +1083,6 @@ function renderFiches() {
   el.querySelectorAll('[data-eggc]').forEach((c) => paintEgg(c, G.eggs.find((e) => e.id === c.dataset.eggc)));
 }
 $('#room-wall').onclick = (ev) => {
-  if (bookClick(ev)) return;
   const c = ev.target.closest('[data-rcat]'); if (c) { roomCat = c.dataset.rcat; renderRoom(); return; }
   const b = ev.target.closest('[data-ropt]'); if (!b || b.disabled) return;
   const id = b.dataset.ropt, o = ROOM_OPTS[roomCat].opts[id], key = roomCat + ':' + id;
@@ -1244,10 +1243,7 @@ function renderRoom() {
     <div class="pills">${cats.map(([k, C]) => `<button class="pill ${k === roomCat ? 'on' : ''}" data-rcat="${k}">${C.label}</button>`).join('')}</div>
     <div class="opts">${Object.entries(cat.opts).map(([id, o]) => { const own = !o.price || G.owned.includes(roomCat + ':' + id), on = G.room[roomCat] === id; return `
       <button class="opt ${on ? 'on' : ''}" data-ropt="${id}" ${!own && G.octets < o.price ? 'disabled' : ''}><span class="sw" style="background:${o.sw}"></span><b>${esc(o.name)}</b><small>${on ? 'Choisi ✓' : own ? 'Choisir' : fmt(o.price) + ' octets'}</small></button>`; }).join('')}</div>
-    <h2 style="margin-top:34px">Mon journal de collection</h2>
-    <p class="sub">${new Set(G.wall.map((p) => p.sp)).size} espèce${new Set(G.wall.map((p) => p.sp)).size > 1 ? 's' : ''} en photo sur ${SPECIES.length} · ${w.length} photo${w.length > 1 ? 's' : ''} · ${G.sold} vendu${G.sold > 1 ? 's' : ''} · ${fmt(G.earned)} octets gagnés</p>
-    <div id="journal">${bookHTML()}</div>`;
-  paintBook();
+`;
 }
 // ---------------------------------------------------------------- the bank: buy octets (test mode) or watch an ad
 const PACKS = [
@@ -1364,19 +1360,16 @@ $('#v-bank').onclick = (ev) => {
 };
 document.querySelector('.chip-oct').onclick = () => go('bank');
 
+// the collection journal has its own page
 function renderCodex() {
-  const got = SPECIES.filter((s) => G.codex[s.id]).length;
-  $('#v-codex').innerHTML = `
-    <div>
-      <h2>Codex</h2>
-      <p class="sub">${got} / ${SPECIES.length} espèces découvertes · plus le nom est connu à 42, plus le poisson est rare · chacune peut naître en variante de couleur · ${Object.keys(MUTATIONS).length} mutations rares : ${Object.values(MUTATIONS).map((m) => `<span style="color:${m.color}">${m.name}</span>`).join(', ')}</p>
-      ${RARITY_ORDER.map((r) => `<h2 style="color:${RARITIES[r].color};font-size:18px">${RARITIES[r].name} · ${SPECIES.filter((s) => s.r === r && G.codex[s.id]).length}/${SPECIES.filter((s) => s.r === r).length}</h2><div class="grid codex">${SPECIES.filter((s) => s.r === r).map((s) => `
-        <div class="item"><canvas data-codex="${s.id}"></canvas><div class="name">${G.codex[s.id] ? esc(s.name) : '???'}</div><div class="meta">${esc(s.src || '')}</div></div>`).join('')}</div>`).join('')}
-    </div>`;
-  requestAnimationFrame(() => document.querySelectorAll('#v-codex [data-codex]').forEach((c) => {
-    const id = c.dataset.codex; paintFish(c, { sp: id, mut: null, jit: 0, seed: 1, size: 1, growth: 1 }, { silhouette: !G.codex[id] });
-  }));
+  const w = G.wall;
+  $('#v-codex').innerHTML = `<div>
+    <h2>Mon journal de collection</h2>
+    <p class="sub">${new Set(G.wall.map((p) => p.sp)).size} espèce${new Set(G.wall.map((p) => p.sp)).size > 1 ? 's' : ''} en photo sur ${SPECIES.length} · ${w.length} photo${w.length > 1 ? 's' : ''} · ${G.sold} vendu${G.sold > 1 ? 's' : ''} · ${fmt(G.earned)} octets gagnés</p>
+    <div id="journal">${bookHTML()}</div></div>`;
+  paintBook();
 }
+$('#v-codex').onclick = (ev) => bookClick(ev);
 function paintAll(root, find, opts = {}) {
   requestAnimationFrame(() => document.querySelectorAll(`${root} [data-paint]`).forEach((c) => { const f = find(c.dataset.paint); if (f) paintFish(c, f, opts); }));
 }
