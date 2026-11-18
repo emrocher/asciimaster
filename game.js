@@ -1060,19 +1060,6 @@ $('#v-sell').onclick = (ev) => {
 const sum = (s) => { let h = 7; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h.toString(36); };
 const b64e = (s) => btoa(unescape(encodeURIComponent(s)));
 const b64d = (s) => decodeURIComponent(escape(atob(s)));
-function renderFriends() {
-  $('#v-friends').innerHTML = `
-    <div>
-      <h2>Envoyer un poisson</h2>
-      <p class="sub">Choisis un poisson : il quitte ton aquarium et tu obtiens un code à envoyer à ton ami·e (message, DM…). Sa photo reste dans ta chambre.</p>
-      <div class="grid">${G.fish.map((f) => `<div class="item"><canvas data-paint="${f.id}"></canvas><div class="name">${esc(f.name)}</div><div class="meta">${esc(spName(f))} · ${stage(f.growth)}</div><button class="btn pink" data-send="${f.id}">Envoyer</button></div>`).join('') || '<p class="sub">Aucun poisson à envoyer</p>'}</div>
-      <h2>Recevoir un poisson</h2>
-      <p class="sub">Colle ici le code que ton ami·e t’a envoyé</p>
-      <textarea id="f-code" placeholder="AQUA1.…"></textarea>
-      <p><button class="btn green" id="f-get">Accueillir le poisson</button></p>
-    </div>`;
-  paintAll('#v-friends', (id) => G.fish.find((f) => f.id === id));
-}
 $('#v-friends').onclick = (ev) => {
   const s = ev.target.closest('[data-send]');
   if (s) {
@@ -1268,7 +1255,7 @@ function go(v) {
   if (v !== 'aqua') { setMode(null); selected = null; $('#card').hidden = true; }
   if (v === 'aqua') { resize(); renderTankNav(); }
   if (v === 'room') resizeRoom();
-  ({ room: renderRoom, fish: renderFiches, shop: renderShop, sell: renderSell, friends: renderFriends, codex: renderCodex, bank: renderBank })[v]?.();
+  ({ room: renderRoom, fish: renderFiches, shop: renderShop, sell: renderSell, friends: () => renderFriends(), codex: renderCodex, bank: renderBank, profile: () => renderProfile() })[v]?.();
   hud();
 }
 $('#tabs').onclick = (ev) => { const b = ev.target.closest('[data-v]'); if (b) go(b.dataset.v); };

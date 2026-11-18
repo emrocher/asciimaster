@@ -1,0 +1,207 @@
+// aquarium.ascii — the small server: accounts, cloud save, friends, public profiles, fish gifts.
+// Everything is kept in Netlify Blobs (one store, keys by prefix).
+import { getStore } from '@netlify/blobs';
+import { scryptSync, randomBytes, timingSafeEqual } from 'node:crypto';
+
+export const config = { path: '/api/*' };
+
+const db = () => getStore({ name: 'aquarium', consistency: 'strong' });
+const DAY = 864e5, SESSION_DAYS = 120;
+const NAME_RE = /^[a-z0-9_-]{3,16}$/, L42_RE = /^[a-z0-9-]{2,20}$/;
+const MAX_SAVE = 4_000_000, MAX_FRIENDS = 200, MAX_GIFTS = 50;
+
+const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+const fail = (msg, status = 400) => json({ error: msg }, status);
+const low = (s) => String(s || '').trim().toLowerCase();
+const clip = (s, n) => String(s || '').slice(0, n);
+
+function hashPass(pass, salt = randomBytes(16).toString('hex')) { return { salt, hash: scryptSync(pass, salt, 32).toString('hex') }; }
+function checkPass(pass, u) { const h = scryptSync(pass, u.salt, 32); return timingSafeEqual(h, Buffer.from(u.hash, 'hex')); }
+
+async function getUser(s, id) { return id ? s.get('users/' + id, { type: 'json' }) : null; }
+async function putUser(s, u) { await s.setJSON('users/' + u.id, u); }
+
+async function auth(s, req) {
+  const tok = (req.headers.get('authorization') || '').replace(/^Bearer /, '');
+  if (!/^[A-Za-z0-9_-]{20,}$/.test(tok)) return null;
+  const ses = await s.get('sessions/' + tok, { type: 'json' });
+  if (!ses || ses.exp < Date.now()) return null;
+  const u = await getUser(s, ses.u);
+  if (u) u._tok = tok;
+  return u;
+}
+async function newSession(s, u) {
+  const tok = randomBytes(24).toString('base64url');
+  await s.setJSON('sessions/' + tok, { u: u.id, exp: Date.now() + SESSION_DAYS * DAY });
+  return tok;
+}
+
+// what anyone can see about a player
+function pub(u) {
+  return { name: u.name, id: u.id, login42: u.login42 || null, bio: u.bio || '', since: u.created, seen: u.seen || u.created, profile: u.profile || null, friends: (u.friends || []).length };
+}
+// a small card for lists (search results, friend list)
+function card(u) { const p = u.profile || {}; return { name: u.name, id: u.id, login42: u.login42 || null, fish: p.fish || 0, species: p.species || 0, top: (p.showcase || []).slice(0, 3), seen: u.seen || u.created }; }
+
+// keep only safe, small fish data for the showcase
+function cleanFish(f) {
+  return { sp: clip(f.sp, 40), name: clip(f.name, 24), mut: f.mut ? clip(f.mut, 20) : null, alt: !!f.alt, jit: +f.jit || 0, seed: +f.seed || 1, size: +f.size || 1, growth: Math.min(1, Math.max(0, +f.growth || 0)), r: clip(f.r, 1) };
+}
+function cleanProfile(p) {
+  if (!p || typeof p !== 'object') return null;
+  return {
+    fish: +p.fish | 0, species: +p.species | 0, total: +p.total | 0, tanks: (p.tanks || []).slice(0, 6).map((t) => ({ type: clip(t.type, 12), skin: clip(t.skin, 16), n: +t.n | 0 })),
+    showcase: (p.showcase || []).slice(0, 6).map(cleanFish), photos: +p.photos | 0, sold: +p.sold | 0, best: p.best ? cleanFish(p.best) : null,
+    room: p.room && typeof p.room === 'object' ? Object.fromEntries(Object.entries(p.room).slice(0, 8).map(([k, v]) => [clip(k, 12), clip(v, 16)])) : null,
+  };
+}
+
+async function linkFriends(s, a, b) {
+  for (const [x, y] of [[a, b], [b, a]]) {
+    x.friends = [...new Set([...(x.friends || []), y.id])].slice(0, MAX_FRIENDS);
+    x.reqIn = (x.reqIn || []).filter((i) => i !== y.id); x.reqOut = (x.reqOut || []).filter((i) => i !== y.id);
+  }
+  await putUser(s, a); await putUser(s, b);
+}
+
+export default async (req) => {
+  const s = db();
+  const url = new URL(req.url);
+  const path = url.pathname.replace(/^\/api\/?/, '').replace(/\/$/, '');
+  const M = req.method;
+  let body = {};
+  if (M === 'POST' || M === 'PUT') { try { const txt = await req.text(); if (txt.length > MAX_SAVE) return fail('Trop gros', 413); body = txt ? JSON.parse(txt) : {}; } catch { return fail('Requête illisible'); } }
+
+  try {
+    // ------------------------------------------------------------ accounts
+    if (path === 'signup' && M === 'POST') {
+      const id = low(body.name), pass = String(body.pass || '');
+      if (!NAME_RE.test(id)) return fail('Pseudo : 3 à 16 caractères, lettres, chiffres, - ou _');
+      if (pass.length < 6) return fail('Mot de passe : au moins 6 caractères');
+      if (await getUser(s, id)) return fail('Ce pseudo est déjà pris');
+      const l42 = low(body.login42);
+      if (l42 && !L42_RE.test(l42)) return fail('Login 42 invalide');
+      if (l42 && (await s.get('l42/' + l42))) return fail('Ce login 42 est déjà lié à un autre compte');
+      const u = { id, name: clip(String(body.name).trim(), 16), ...hashPass(pass), created: Date.now(), seen: Date.now(), login42: l42 || null, bio: '', friends: [], reqIn: [], reqOut: [], profile: null };
+      await putUser(s, u);
+      if (l42) await s.set('l42/' + l42, id);
+      return json({ token: await newSession(s, u), me: pub(u) });
+    }
+    if (path === 'login' && M === 'POST') {
+      let id = low(body.name);
+      if (!(await getUser(s, id))) { const via42 = await s.get('l42/' + id); if (via42) id = via42; }
+      const u = await getUser(s, id);
+      if (!u || !checkPass(String(body.pass || ''), u)) return fail('Pseudo ou mot de passe incorrect', 401);
+      return json({ token: await newSession(s, u), me: pub(u) });
+    }
+
+    // search and public profiles work without an account
+    if (path === 'search' && M === 'GET') {
+      const q = low(url.searchParams.get('q')).replace(/[^a-z0-9_-]/g, '');
+      if (q.length < 2) return json({ results: [] });
+      const ids = new Set();
+      for (const pre of ['users/', 'l42/']) {
+        const { blobs } = await s.list({ prefix: pre + q });
+        for (const b of blobs.slice(0, 15)) ids.add(pre === 'users/' ? b.key.slice(6) : await s.get(b.key));
+      }
+      const res = [];
+      for (const id of [...ids].slice(0, 15)) { const u = await getUser(s, id); if (u) res.push(card(u)); }
+      return json({ results: res });
+    }
+    if (path.startsWith('u/') && M === 'GET') {
+      const u = await getUser(s, low(path.slice(2)));
+      if (!u) return fail('Ce compte n’existe pas', 404);
+      return json({ user: pub(u) });
+    }
+
+    const me = await auth(s, req);
+    if (!me) return fail('Connecte-toi d’abord', 401);
+
+    if (path === 'logout' && M === 'POST') { await s.delete('sessions/' + me._tok); return json({ ok: true }); }
+
+    if (path === 'me' && M === 'GET') {
+      const load = async (ids) => (await Promise.all((ids || []).map((i) => getUser(s, i)))).filter(Boolean).map(card);
+      const { blobs } = await s.list({ prefix: 'gifts/' + me.id + '/' });
+      const gifts = (await Promise.all(blobs.slice(0, MAX_GIFTS).map((b) => s.get(b.key, { type: 'json' })))).filter(Boolean);
+      me.seen = Date.now(); delete me._tok; await putUser(s, me);
+      return json({ me: pub(me), friends: await load(me.friends), reqIn: await load(me.reqIn), reqOut: await load(me.reqOut), gifts });
+    }
+    if (path === 'me' && M === 'POST') {
+      if ('bio' in body) me.bio = clip(String(body.bio).replace(/[\u0000-\u001f]/g, ' '), 140);
+      if ('login42' in body) {
+        const l42 = low(body.login42);
+        if (l42 && !L42_RE.test(l42)) return fail('Login 42 : 2 à 20 caractères, lettres, chiffres ou -');
+        if (l42 && l42 !== me.login42) { const owner = await s.get('l42/' + l42); if (owner && owner !== me.id) return fail('Ce login 42 est déjà lié à un autre compte'); }
+        if (me.login42 && me.login42 !== l42) await s.delete('l42/' + me.login42);
+        me.login42 = l42 || null;
+        if (l42) await s.set('l42/' + l42, me.id);
+      }
+      delete me._tok; await putUser(s, me);
+      return json({ me: pub(me) });
+    }
+
+    // ------------------------------------------------------------ cloud save
+    if (path === 'save' && M === 'GET') {
+      const sv = await s.get('saves/' + me.id, { type: 'json' });
+      return json({ save: sv ? sv.data : null, at: sv ? sv.at : 0 });
+    }
+    if (path === 'save' && M === 'PUT') {
+      if (!body.data || typeof body.data !== 'object') return fail('Sauvegarde vide');
+      await s.setJSON('saves/' + me.id, { at: Date.now(), data: body.data });
+      const p = cleanProfile(body.profile);
+      if (p) { me.profile = p; me.seen = Date.now(); delete me._tok; await putUser(s, me); }
+      return json({ ok: true, at: Date.now() });
+    }
+
+    // ------------------------------------------------------------ friends
+    if (path === 'friends/add' && M === 'POST') {
+      const o = await getUser(s, low(body.to));
+      if (!o) return fail('Ce compte n’existe pas', 404);
+      if (o.id === me.id) return fail('C’est toi !');
+      delete me._tok;
+      if ((me.friends || []).includes(o.id)) return json({ status: 'friends' });
+      if ((me.reqIn || []).includes(o.id)) { await linkFriends(s, me, o); return json({ status: 'friends' }); }
+      me.reqOut = [...new Set([...(me.reqOut || []), o.id])].slice(-MAX_FRIENDS);
+      o.reqIn = [...new Set([...(o.reqIn || []), me.id])].slice(-MAX_FRIENDS);
+      await putUser(s, me); await putUser(s, o);
+      return json({ status: 'sent' });
+    }
+    if (path === 'friends/accept' && M === 'POST') {
+      const o = await getUser(s, low(body.from));
+      if (!o || !(me.reqIn || []).includes(o.id)) return fail('Plus de demande de cette personne');
+      delete me._tok; await linkFriends(s, me, o);
+      return json({ status: 'friends' });
+    }
+    if ((path === 'friends/decline' || path === 'friends/remove') && M === 'POST') {
+      const o = await getUser(s, low(body.who)); delete me._tok;
+      const drop = (x, id) => { x.friends = (x.friends || []).filter((i) => i !== id); x.reqIn = (x.reqIn || []).filter((i) => i !== id); x.reqOut = (x.reqOut || []).filter((i) => i !== id); };
+      drop(me, low(body.who)); await putUser(s, me);
+      if (o) { drop(o, me.id); await putUser(s, o); }
+      return json({ ok: true });
+    }
+
+    // ------------------------------------------------------------ fish gifts between friends
+    if (path === 'gift' && M === 'POST') {
+      const o = await getUser(s, low(body.to));
+      if (!o || !(me.friends || []).includes(o.id)) return fail('Tu ne peux envoyer qu’à tes ami·es');
+      const { blobs } = await s.list({ prefix: 'gifts/' + o.id + '/' });
+      if (blobs.length >= MAX_GIFTS) return fail('Sa boîte à cadeaux est pleine');
+      const f = body.fish || {};
+      const g = { id: randomBytes(8).toString('hex'), from: me.name, at: Date.now(), msg: clip(body.msg, 120), fish: { ...cleanFish(f), fed: +f.fed || 0 } };
+      await s.setJSON(`gifts/${o.id}/${g.id}`, g);
+      return json({ ok: true });
+    }
+    if (path === 'gift/claim' && M === 'POST') {
+      const key = `gifts/${me.id}/${String(body.id || '').replace(/[^a-f0-9]/g, '')}`;
+      const g = await s.get(key, { type: 'json' });
+      if (!g) return fail('Ce cadeau a déjà été récupéré', 404);
+      await s.delete(key);
+      return json({ gift: g });
+    }
+
+    return fail('Introuvable', 404);
+  } catch (e) {
+    console.error(e);
+    return fail('Le serveur a eu un souci, réessaie', 500);
+  }
+};
