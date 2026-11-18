@@ -111,13 +111,14 @@ function drawServerRoom(t) {
   // bays: one per slot, around the tank
   const bays = L.slots.map((s, i) => {
     const T = G.tanks[i], led = !T ? ['off', 'off'] : [T.dirt > 60 ? 'red' : T.dirt > 30 ? 'amber' : 'green', eggsIn(T).length ? 'amber' : fishIn(T).length ? 'green' : 'off', 'green'];
-    return { x: s.x - 4, y: s.bottom - s.hmax - 8, w: s.w + 8, h: s.hmax + 8, small: !L.desk, leds: led, label: T ? `${tankName(T).toLowerCase().replace(/\s+/g, '_').slice(0, L.desk ? 16 : 10)} · ${fishIn(T).length} poisson${fishIn(T).length > 1 ? 's' : ''}${eggsIn(T).length ? ' +œuf' : ''}` : `aqua${i} [libre]` };
+    return { x: s.x - 4, y: s.bottom - s.hmax - 8, w: s.w + 8, h: s.hmax + 8, small: !L.desk, leds: led, label: i > G.tanks.length ? `aqua${i} [vide]` : T ? `${tankName(T).toLowerCase().replace(/\s+/g, '_').slice(0, L.desk ? 16 : 10)} · ${fishIn(T).length} poisson${fishIn(T).length > 1 ? 's' : ''}${eggsIn(T).length ? ' +œuf' : ''}` : `aqua${i} [libre]` };
   });
   drawRack(c, bays, t, `AQUA-RACK // ${G.tanks.length}/${MAX_TANKS} EN LIGNE`);
   // tanks in their bays
   roomHits = [];
   L.slots.forEach((s, i) => {
     const T = G.tanks[i], b = bays[i];
+    if (!T && i > G.tanks.length) { c.fillStyle = `rgba(${MX.g},.18)`; c.font = `600 ${L.desk ? 11 : 10}px ${MONO}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('// emplacement libre', b.x + b.w / 2, b.y + b.h / 2); c.textAlign = 'left'; c.textBaseline = 'top'; return; }
     if (!T) {
       c.setLineDash([5, 5]); c.strokeStyle = roomHover === 'add' ? `rgb(${MX.g})` : `rgba(${MX.g},.35)`; c.lineWidth = 1.5; c.strokeRect(b.x + 10, b.y + 14, b.w - 20, b.h - 24); c.setLineDash([]);
       c.fillStyle = `rgba(${MX.g},.8)`; c.font = `600 ${L.desk ? 13 : 11}px ${MONO}`; c.textAlign = 'center'; c.textBaseline = 'middle';

@@ -742,7 +742,7 @@ const photoCache = new Map();
 function resizeRoom() { const r = rcv.getBoundingClientRect(); if (!r.width) return; RW = r.width; RH = r.height; rcv.width = RW * DPR_R(); rcv.height = RH * DPR_R(); }
 const DPR_R = () => Math.min(2, devicePixelRatio || 1);
 function roomLayout() {
-  const desk = RW >= 760, per = desk ? 3 : 2, n = G.tanks.length, total = Math.min(MAX_TANKS, n + (n < MAX_TANKS ? 1 : 0));
+  const desk = RW >= 760, per = desk ? 3 : 2, total = MAX_TANKS; // every shelf is always there, empty spots get little objects
   const rows = Math.ceil(total / per);
   const x0 = desk ? RW * 0.23 : RW * 0.04, x1 = desk ? RW * 0.77 : RW * 0.96;
   const floorY = RH * (desk ? 0.8 : 0.88), dresserTop = RH * (desk ? 0.64 : 0.77), topLimit = desk ? RH * 0.1 : RH * 0.27;
@@ -912,6 +912,7 @@ function drawRoom(t) {
   roomHits = [];
   L.slots.forEach((s, i) => {
     const T = G.tanks[i];
+    if (!T && i > G.tanks.length) { shelfProp(c, s, i, t, FC); return; }
     if (!T) {
       const bw = s.w * 0.7, bh = Math.min(s.hmax * 0.7, bw), bx = s.x + (s.w - bw) / 2, by = s.bottom - bh - 4;
       c.setLineDash([6, 6]); c.strokeStyle = roomHover === 'add' ? 'rgba(255,111,177,.9)' : 'rgba(255,255,255,.28)'; c.lineWidth = 2; rrect(c, bx, by, bw, bh, 10); c.stroke(); c.setLineDash([]);
@@ -943,6 +944,40 @@ function drawRoom(t) {
   // ---- light: warm from the ceiling, darker corners
   const lamp = c.createRadialGradient(w * 0.5, h * 0.05, 0, w * 0.5, h * 0.05, Math.max(w, h) * 0.75); lamp.addColorStop(0, 'rgba(255,205,150,.10)'); lamp.addColorStop(0.6, 'rgba(0,0,0,0)'); lamp.addColorStop(1, 'rgba(0,0,0,.35)');
   c.fillStyle = lamp; c.fillRect(0, 0, w, h);
+}
+// little things on the empty shelf spots so the room doesn't look bare
+function shelfProp(c, s, i, t, FC) {
+  const cx = s.x + s.w / 2, b = s.bottom, u = Math.min(s.w, s.hmax) / 100, kind = (i * 7 + 3) % 5;
+  c.fillStyle = 'rgba(0,0,0,.35)'; c.beginPath(); c.ellipse(cx, b - 1, 34 * u, 4, 0, 0, 7); c.fill();
+  if (kind === 0) { // a stack of books and a small one leaning
+    [['#5b7fbf', 60, 12], ['#c96b6b', 52, 10], ['#e3b04b', 56, 11], ['#6aa57a', 48, 9]].forEach(([col, bw, bh], k) => {
+      const y = b - (k + 1) * bh * u - k; c.fillStyle = col; c.fillRect(cx - bw * u / 2 + (k % 2) * 4, y, bw * u, bh * u);
+      c.fillStyle = 'rgba(255,255,255,.25)'; c.fillRect(cx - bw * u / 2 + (k % 2) * 4 + 3, y + 2, bw * u - 6, 1.5); c.fillStyle = 'rgba(0,0,0,.2)'; c.fillRect(cx + bw * u / 2 + (k % 2) * 4 - 4, y, 4, bh * u);
+    });
+    c.save(); c.translate(cx + 40 * u, b); c.rotate(-0.25); c.fillStyle = '#9b6bc9'; c.fillRect(-5 * u, -46 * u, 10 * u, 46 * u); c.fillStyle = 'rgba(255,255,255,.3)'; c.fillRect(-5 * u, -40 * u, 10 * u, 2); c.restore();
+  } else if (kind === 1) { // a little cactus
+    const pg = c.createLinearGradient(cx - 14 * u, 0, cx + 14 * u, 0); pg.addColorStop(0, '#b0573a'); pg.addColorStop(0.4, '#dd8a62'); pg.addColorStop(1, '#8f4029');
+    c.fillStyle = '#3f8f5a'; rrect(c, cx - 7 * u, b - 52 * u, 14 * u, 38 * u, 7 * u); c.fill(); rrect(c, cx + 5 * u, b - 40 * u, 10 * u, 6 * u, 3 * u); c.fill(); rrect(c, cx + 10 * u, b - 48 * u, 6 * u, 14 * u, 3 * u); c.fill();
+    c.fillStyle = 'rgba(255,255,255,.18)'; c.fillRect(cx - 4 * u, b - 48 * u, 2, 30 * u);
+    c.fillStyle = '#ff7fb6'; c.beginPath(); c.arc(cx, b - 53 * u, 3.5 * u, 0, 7); c.fill();
+    c.fillStyle = pg; c.beginPath(); c.moveTo(cx - 15 * u, b - 18 * u); c.lineTo(cx + 15 * u, b - 18 * u); c.lineTo(cx + 11 * u, b); c.lineTo(cx - 11 * u, b); c.fill();
+  } else if (kind === 2) { // a candle in a jar, flickering
+    c.fillStyle = 'rgba(220,235,255,.22)'; rrect(c, cx - 14 * u, b - 30 * u, 28 * u, 30 * u, 4 * u); c.fill();
+    c.fillStyle = '#f2e6d4'; c.fillRect(cx - 11 * u, b - 18 * u, 22 * u, 17 * u);
+    const fl = 1 + Math.sin(t * 9) * 0.12 + Math.sin(t * 23) * 0.06, g = c.createRadialGradient(cx, b - 26 * u, 0, cx, b - 26 * u, 40 * u); g.addColorStop(0, 'rgba(255,190,90,.35)'); g.addColorStop(1, 'rgba(255,190,90,0)');
+    c.fillStyle = g; c.fillRect(cx - 40 * u, b - 66 * u, 80 * u, 80 * u);
+    c.fillStyle = '#ffd27a'; c.beginPath(); c.ellipse(cx, b - 24 * u, 3 * u, 6 * u * fl, 0, 0, 7); c.fill(); c.fillStyle = '#fff6dc'; c.beginPath(); c.ellipse(cx, b - 23 * u, 1.4 * u, 3 * u * fl, 0, 0, 7); c.fill();
+  } else if (kind === 3) { // a framed ASCII fish picture
+    c.fillStyle = FC[1]; c.fillRect(cx - 26 * u, b - 46 * u, 52 * u, 44 * u); c.fillStyle = '#0f1a2a'; c.fillRect(cx - 21 * u, b - 41 * u, 42 * u, 34 * u);
+    c.fillStyle = '#ff6fb1'; c.font = `700 ${9 * u}px ${MONO}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('><(((º>', cx, b - 24 * u); c.textAlign = 'left'; c.textBaseline = 'top';
+    c.fillStyle = 'rgba(255,255,255,.08)'; c.beginPath(); c.moveTo(cx - 21 * u, b - 41 * u); c.lineTo(cx, b - 41 * u); c.lineTo(cx - 21 * u, b - 20 * u); c.fill();
+  } else { // a lava lamp
+    c.fillStyle = '#2a2f38'; c.beginPath(); c.moveTo(cx - 12 * u, b); c.lineTo(cx + 12 * u, b); c.lineTo(cx + 7 * u, b - 14 * u); c.lineTo(cx - 7 * u, b - 14 * u); c.fill();
+    c.fillStyle = 'rgba(255,111,177,.35)'; c.beginPath(); c.moveTo(cx - 7 * u, b - 14 * u); c.lineTo(cx + 7 * u, b - 14 * u); c.lineTo(cx + 4 * u, b - 62 * u); c.lineTo(cx - 4 * u, b - 62 * u); c.fill();
+    for (let k = 0; k < 3; k++) { const y = b - 18 * u - ((t * 6 + k * 15) % 40) * u; c.fillStyle = '#ffb3d4'; c.beginPath(); c.arc(cx + Math.sin(t + k) * 2 * u, y, (3 + k) * u * 0.8, 0, 7); c.fill(); }
+    c.fillStyle = '#2a2f38'; c.fillRect(cx - 4 * u, b - 66 * u, 8 * u, 5 * u);
+    const g = c.createRadialGradient(cx, b - 38 * u, 0, cx, b - 38 * u, 40 * u); g.addColorStop(0, 'rgba(255,111,177,.18)'); g.addColorStop(1, 'rgba(255,111,177,0)'); c.fillStyle = g; c.fillRect(cx - 40 * u, b - 78 * u, 80 * u, 80 * u);
+  }
 }
 // light colour coming through the window for each view
 const WINDOW_LIGHT = { nuit: '170,190,255', jour: '255,244,214', coucher: '255,170,120', pluie: '170,190,215', ville: '255,205,140', aurore: '130,255,200', espace: '210,175,255' };
@@ -1410,7 +1445,7 @@ function startScreen() {
       </section>
       <section class="authcard" id="land-auth"></section>
     </div>
-    <p class="land-foot">Un jeu fait main · gratuit · ta partie te suit sur téléphone et ordi</p>`;
+    <p class="land-foot">Un jeu fait main · gratuit · <button class="linkbtn" id="land-install">installer l’app</button></p>`;
   document.body.append(el);
   swimSea(el.querySelector('#sea'));
   window.landingReady?.();

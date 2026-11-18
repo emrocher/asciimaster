@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#0f1115">
 <meta name="description" content="Élève des poissons faits de code, décore ta chambre et montre ta vitrine à tes potes.">
 <link rel="manifest" href="manifest.webmanifest">
@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="style.css?v=17">
+<link rel="stylesheet" href="style.css?v=19">
 </head>
 <body>
 
@@ -45,6 +45,7 @@
 <main>
   <section class="view page" id="v-room">
     <div class="room-wrap"><canvas id="room"></canvas><p class="room-hint">Touche un aquarium pour t’en approcher</p></div>
+    <div class="install-bar" id="install-bar" hidden><span class="ib-ico"><img src="icons/icon-192.png" alt=""></span><div><b>Installe aquarium.ascii</b><small>Sur ton écran d’accueil : plein écran, plus rapide, marche sans internet.</small></div><button class="btn pink small" id="install-go">Installer</button><button class="ib-x" id="install-x" aria-label="Masquer">×</button></div>
     <div id="room-wall"></div>
   </section>
   <section class="view" id="v-aqua">
@@ -73,14 +74,14 @@
 <div class="modal" id="modal" hidden><div class="box" id="modal-box"></div></div>
 <div class="flash" id="flash"></div>
 
-<script src="data.js?v=17"></script>
-<script src="fish.js?v=17"></script>
-<script src="deco.js?v=17"></script>
-<script src="styles.js?v=17"></script>
-<script src="game.js?v=17"></script>
-<script src="server.js?v=17"></script>
-<script src="account.js?v=17"></script>
-<script src="onboard.js?v=17"></script>
-<script>if ('serviceWorker' in navigator && location.protocol === 'https:') addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));</script>
+<script src="data.js?v=19"></script>
+<script src="fish.js?v=19"></script>
+<script src="deco.js?v=19"></script>
+<script src="styles.js?v=19"></script>
+<script src="game.js?v=19"></script>
+<script src="server.js?v=19"></script>
+<script src="account.js?v=19"></script>
+<script src="onboard.js?v=19"></script>
+<script src="pwa.js?v=19"></script>
 </body>
 </html>
