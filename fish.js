@@ -259,6 +259,8 @@ function drawFish(ctx, f, x, y, S, dir, ang, t, o) {
   const mid = P.jelly ? P.L / 2 : (P.L + P.tl * 0.5) / 2;
   const tick = o.tick, cs = sp.cs, pixel = f.mut === 'pixel' || sp.fx === 'pixel';
   const ghost = f.mut === 'fantome';
+  // babies are small, so they get fuller characters and brighter colours instead of looking washed out
+  const young = clamp((0.7 - (f.growth ?? 1)) / 0.6, 0, 1);
   if (ghost) ctx.globalAlpha = 0.5 + 0.15 * Math.sin(t * 2);
   let n = 0;
   for (let r = r0; r < r1; r++) {
@@ -271,7 +273,8 @@ function drawFish(ctx, f, x, y, S, dir, ang, t, o) {
       const s = mid - u;
       const F = field(P, s, v, t, o.swim || 0, f.seed);
       const reg = F.reg, d = F.d, fr = F.r;
-      if (reg === 0 || d < (reg === 1 || reg === 3 || reg === 5 ? 0.06 : 0.16)) continue;
+      if (reg === 0 || d < (reg === 1 || reg === 3 || reg === 5 ? 0.06 : 0.16) * (1 - young * 0.6)) continue;
+      const dc = young ? Math.min(1, d + young * 0.32) : d;
       const nz = hash(c * 7 + r, tick + ((c + r) & 3));
       let chr;
       if (reg === 3) chr = d > 0.9 ? '@' : 'o';
@@ -279,14 +282,15 @@ function drawFish(ctx, f, x, y, S, dir, ang, t, o) {
       else if (pixel) chr = PIXEL[clamp(Math.ceil(d * 4), 1, 4)];
       else if (reg === 1) {
         if (cs) chr = cs[Math.floor(nz * cs.length)];
-        else chr = RAMP_BODY[clamp(Math.floor(d * (RAMP_BODY.length - 1) + (nz - 0.5) * 2.2), 1, RAMP_BODY.length - 1)];
-      } else chr = RAMP_FIN[clamp(Math.floor(d * (RAMP_FIN.length - 1) + (nz - 0.5) * 3), 1, RAMP_FIN.length - 1)];
+        else chr = RAMP_BODY[clamp(Math.floor(dc * (RAMP_BODY.length - 1) + (nz - 0.5) * 2.2), 1, RAMP_BODY.length - 1)];
+      } else chr = RAMP_FIN[clamp(Math.floor(dc * (RAMP_FIN.length - 1) + (nz - 0.5) * 3), 1, RAMP_FIN.length - 1)];
       if ((sp.fx === 'glitch' || (o.bug && nz < o.bug * 0.25)) && nz > 0.6) chr = GLITCH[Math.floor(nz * 100) % GLITCH.length];
       if ((sp.pat === 'galaxy' || f.mut === 'galaxie') && reg === 1 && nz > 0.93) chr = '*';
       if (o.flat) ctx.fillStyle = o.flat;
       else {
         const col = cellColor(f, sp, reg, d, s, v, fr, t, tick, nz);
         let sat = col[1], l = col[2];
+        if (young && sat > 12) { sat += (100 - sat) * young * 0.55; l += (60 - l) * young * 0.4; }
         if (o.dim) sat *= 1 - o.dim * 0.7;
         if (o.light) l = Math.min(95, l * o.light);
         if (pixel) l *= 0.7;

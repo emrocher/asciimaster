@@ -300,7 +300,7 @@ rcv.addEventListener('pointerup', (ev) => {
   }
   const P = TW.press; TW.press = null; if (!P) return;
   const h = termHit(...evXY(ev)); if (!h || h.id !== P.id || h.part !== P.part) return;
-  if (h.part === 'new') { go('shop'); setTimeout(() => document.getElementById('shop-tanks')?.scrollIntoView({ behavior: 'smooth' }), 60); return; }
+  if (h.part === 'new') return addTankModal();
   const f = S.win[h.id];
   if (h.part === 'tab') { delete f.min; termFront(S, h.id); }
   else if (h.part === 'min') f.min = true;

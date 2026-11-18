@@ -198,7 +198,7 @@ function rt(T) { let r = RT.get(T.id); if (!r) { r = { pellets: [], bubbles: [],
 function fishBase(T) { const g = geo(T.type); return Math.min(g.Rin * 2 * 0.31, (g.sand - g.surf) * 0.62); }
 function fishSize(f, T) {
   const sp = SPECIES_BY_ID[f.sp];
-  return fishBase(T) * (0.22 + 0.78 * f.growth) * (sp.small ? 0.8 : 1) * (sp.big ? 1.15 : 1) * (SHAPES[sp.shape].eel ? 0.72 : 1) * (f.size || 1) * (f.mut === 'geant' ? 1.3 : 1);
+  return fishBase(T) * (0.32 + 0.68 * f.growth) * (sp.small ? 0.8 : 1) * (sp.big ? 1.15 : 1) * (SHAPES[sp.shape].eel ? 0.72 : 1) * (f.size || 1) * (f.mut === 'geant' ? 1.3 : 1);
 }
 function ext(f, S) { const P = SHAPES[SPECIES_BY_ID[f.sp].shape]; if (P.jelly) return [S * 0.28, S * 0.42]; return [(P.L + P.tl) * S * 0.46, (P.H + Math.max(P.dors[2], P.anal[2]) * 0.55) * S]; }
 function mouthOff(f, S) { const P = SHAPES[SPECIES_BY_ID[f.sp].shape]; return P.jelly ? 0 : (P.L + P.tl * 0.5) / 2 * S * 0.95; }
@@ -1022,7 +1022,7 @@ rcv.addEventListener('pointermove', (ev) => { const h = roomHit(ev); roomHover =
 rcv.addEventListener('pointerleave', () => { roomHover = null; });
 rcv.addEventListener('click', (ev) => {
   const h = roomHit(ev); if (!h) return;
-  if (h.id === 'add') { go('shop'); setTimeout(() => document.getElementById('shop-tanks')?.scrollIntoView({ behavior: 'smooth' }), 60); return; }
+  if (h.id === 'add') return addTankModal();
   G.cur = h.id; save(); go('aqua');
 });
 
@@ -1079,6 +1079,7 @@ function renderFiches() {
   el.querySelectorAll('[data-eggc]').forEach((c) => paintEgg(c, G.eggs.find((e) => e.id === c.dataset.eggc)));
 }
 $('#room-wall').onclick = (ev) => {
+  if (bookClick(ev)) return;
   const c = ev.target.closest('[data-rcat]'); if (c) { roomCat = c.dataset.rcat; renderRoom(); return; }
   const b = ev.target.closest('[data-ropt]'); if (!b || b.disabled) return;
   const id = b.dataset.ropt, o = ROOM_OPTS[roomCat].opts[id], key = roomCat + ':' + id;
@@ -1272,13 +1273,10 @@ function renderRoom() {
     <div class="pills">${cats.map(([k, C]) => `<button class="pill ${k === roomCat ? 'on' : ''}" data-rcat="${k}">${C.label}</button>`).join('')}</div>
     <div class="opts">${Object.entries(cat.opts).map(([id, o]) => { const own = !o.price || G.owned.includes(roomCat + ':' + id), on = G.room[roomCat] === id; return `
       <button class="opt ${on ? 'on' : ''}" data-ropt="${id}" ${!own && G.octets < o.price ? 'disabled' : ''}><span class="sw" style="background:${o.sw}"></span><b>${esc(o.name)}</b><small>${on ? 'Choisi ✓' : own ? 'Choisir' : fmt(o.price) + ' octets'}</small></button>`; }).join('')}</div>
-    <h2 style="margin-top:34px">Mon mur de photos</h2>
-    <p class="sub">${w.length} photo${w.length > 1 ? 's' : ''} · ${G.sold} vendu${G.sold > 1 ? 's' : ''} · ${fmt(G.earned)} octets gagnés</p>
-    <div class="wall">${w.map((p, i) => { const sp = SPECIES_BY_ID[p.sp]; return `
-      <div class="photo" style="--rot:${((i * 37) % 7) - 3}deg"><canvas data-paint="${p.id}"></canvas>
-        <b>${esc(p.name)}</b><small>${esc(sp.name)}${p.alt ? ' (variante)' : ''}${p.mut ? ' · ' + MUTATIONS[p.mut].name : ''}</small>
-        <small>${stage(p.growth)} · ${new Date(p.date).toLocaleDateString('fr-FR')}${p.status ? ` · <span class="st">${esc(p.status)}</span>` : ''}</small></div>`; }).join('') || '<div class="empty-wall">Ton mur est vide. Fais éclore un œuf et prends ton poisson en photo !</div>'}</div>`;
-  paintAll('#room-wall', (id) => G.wall.find((p) => p.id === id));
+    <h2 style="margin-top:34px">Mon journal de collection</h2>
+    <p class="sub">${new Set(G.wall.map((p) => p.sp)).size} espèce${new Set(G.wall.map((p) => p.sp)).size > 1 ? 's' : ''} en photo sur ${SPECIES.length} · ${w.length} photo${w.length > 1 ? 's' : ''} · ${G.sold} vendu${G.sold > 1 ? 's' : ''} · ${fmt(G.earned)} octets gagnés</p>
+    <div id="journal">${bookHTML()}</div>`;
+  paintBook();
 }
 // ---------------------------------------------------------------- the bank: buy octets (test mode) or watch an ad
 const PACKS = [
@@ -1400,9 +1398,9 @@ function renderCodex() {
   $('#v-codex').innerHTML = `
     <div>
       <h2>Codex</h2>
-      <p class="sub">${got} / ${SPECIES.length} espèces découvertes · chacune peut naître en variante de couleur · ${Object.keys(MUTATIONS).length} mutations rares : ${Object.values(MUTATIONS).map((m) => `<span style="color:${m.color}">${m.name}</span>`).join(', ')}</p>
+      <p class="sub">${got} / ${SPECIES.length} espèces découvertes · plus le nom est connu à 42, plus le poisson est rare · chacune peut naître en variante de couleur · ${Object.keys(MUTATIONS).length} mutations rares : ${Object.values(MUTATIONS).map((m) => `<span style="color:${m.color}">${m.name}</span>`).join(', ')}</p>
       ${RARITY_ORDER.map((r) => `<h2 style="color:${RARITIES[r].color};font-size:18px">${RARITIES[r].name} · ${SPECIES.filter((s) => s.r === r && G.codex[s.id]).length}/${SPECIES.filter((s) => s.r === r).length}</h2><div class="grid codex">${SPECIES.filter((s) => s.r === r).map((s) => `
-        <div class="item"><canvas data-codex="${s.id}"></canvas><div class="name">${G.codex[s.id] ? esc(s.name) : '???'}</div></div>`).join('')}</div>`).join('')}
+        <div class="item"><canvas data-codex="${s.id}"></canvas><div class="name">${G.codex[s.id] ? esc(s.name) : '???'}</div><div class="meta">${esc(s.src || '')}</div></div>`).join('')}</div>`).join('')}
     </div>`;
   requestAnimationFrame(() => document.querySelectorAll('#v-codex [data-codex]').forEach((c) => {
     const id = c.dataset.codex; paintFish(c, { sp: id, mut: null, jit: 0, seed: 1, size: 1, growth: 1 }, { silhouette: !G.codex[id] });
@@ -1438,7 +1436,7 @@ function startScreen() {
         <p class="tagline">Élève des poissons faits de code. Fais éclore des œufs bizarres, décore ta chambre, chasse les bugs dans l’eau et montre ta vitrine à tes potes.</p>
         <div id="land-invite"></div>
         <ul class="feats">
-          <li><b>${SPECIES.length}</b><span>espèces de poissons ASCII, des communs aux mythiques</span></li>
+          <li><b>${SPECIES.length}</b><span>espèces nommées d’après le man et les projets 42, de bzero à minishell</span></li>
           <li><b>${Object.keys(TANK_SKINS).length}</b><span>styles d’aquarium : Abysse épique, Galaxie, Matrix…</span></li>
           <li><b>42</b><span>retrouve tes potes de 42 par leur login</span></li>
           <li><b>+1</b><span>œuf offert pour toi et ton pote quand tu le parraines</span></li>
@@ -1513,6 +1511,7 @@ function boot(first) {
 document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
 addEventListener('pagehide', save);
 
+$('#b-move').onclick = () => moveFishModal();
 G = load();
 // coming back from the 42 sign-in page: the server puts the result in the address (#t42=token, #e42=error, #l42=login)
 const H42 = (() => {

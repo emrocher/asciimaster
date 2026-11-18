@@ -57,8 +57,8 @@ function cleanFish(f) {
 function cleanProfile(p) {
   if (!p || typeof p !== 'object') return null;
   return {
-    fish: +p.fish | 0, species: +p.species | 0, total: +p.total | 0, tanks: (p.tanks || []).slice(0, 6).map((t) => ({ type: clip(t.type, 12), skin: clip(t.skin, 16), n: +t.n | 0 })),
-    showcase: (p.showcase || []).slice(0, 6).map(cleanFish), photos: +p.photos | 0, sold: +p.sold | 0, best: p.best ? cleanFish(p.best) : null,
+    fish: +p.fish | 0, species: +p.species | 0, total: +p.total | 0, tanks: (p.tanks || []).slice(0, 6).map((t) => ({ type: clip(t.type, 12), skin: clip(t.skin, 16), n: +t.n | 0, cap: +t.cap | 0, name: clip(t.name, 30), fish: (t.fish || []).slice(0, 12).map(cleanFish) })),
+    showcase: (p.showcase || []).slice(0, 6).map((f) => ({ ...cleanFish(f), id: f.id ? clip(f.id, 24) : null })), photos: +p.photos | 0, sold: +p.sold | 0, best: p.best ? cleanFish(p.best) : null,
     room: p.room && typeof p.room === 'object' ? Object.fromEntries(Object.entries(p.room).slice(0, 8).map(([k, v]) => [clip(k, 12), clip(v, 16)])) : null,
   };
 }
@@ -173,7 +173,9 @@ export default async (req) => {
       const { blobs } = await s.list({ prefix: 'gifts/' + me.id + '/' });
       const gifts = (await Promise.all(blobs.slice(0, MAX_GIFTS).map((b) => s.get(b.key, { type: 'json' })))).filter(Boolean);
       me.seen = Date.now(); delete me._tok; await putUser(s, me);
-      return json({ me: { ...pub(me), hasPass: !!me.hash }, friends: await load(me.friends), reqIn: await load(me.reqIn), reqOut: await load(me.reqOut), gifts });
+      const tb = (await s.list({ prefix: 'trades/' + me.id + '/' })).blobs;
+      const trades = (await Promise.all(tb.slice(0, 20).map((b) => s.get(b.key, { type: 'json' })))).filter(Boolean);
+      return json({ trades, me: { ...pub(me), hasPass: !!me.hash }, friends: await load(me.friends), reqIn: await load(me.reqIn), reqOut: await load(me.reqOut), gifts });
     }
     if (path === 'me' && M === 'POST') {
       if ('bio' in body) me.bio = clip(String(body.bio).replace(/[\u0000-\u001f]/g, ' '), 140);
@@ -273,6 +275,34 @@ export default async (req) => {
       if (!g) return fail('Ce cadeau a déjà été récupéré', 404);
       await s.delete(key);
       return json({ gift: g });
+    }
+
+    // ------------------------------------------------------------ fish trades: my fish against one from a friend's showcase
+    // the offered fish leaves the sender's game right away; it comes back as a gift if the friend says no
+    if (path === 'trade' && M === 'POST') {
+      const o = await getUser(s, low(body.to));
+      if (!o || !(me.friends || []).includes(o.id)) return fail('Tu ne peux échanger qu’avec tes ami·es');
+      const wid = clip(body.want, 24), want = (o.profile?.showcase || []).find((x) => x.id && x.id === wid);
+      if (!want) return fail('Ce poisson n’est plus dans sa vitrine');
+      const { blobs } = await s.list({ prefix: 'trades/' + o.id + '/' });
+      if (blobs.length >= 20) return fail('Trop de propositions en attente chez cette personne');
+      const f = body.fish || {};
+      const t = { id: randomBytes(8).toString('hex'), from: me.id, fromName: me.name, at: Date.now(), msg: clip(body.msg, 120), give: { ...cleanFish(f), fed: +f.fed || 0 }, want };
+      await s.setJSON(`trades/${o.id}/${t.id}`, t);
+      return json({ ok: true });
+    }
+    if (path === 'trade/accept' || path === 'trade/decline') {
+      if (M !== 'POST') return fail('Introuvable', 404);
+      const key = `trades/${me.id}/${String(body.id || '').replace(/[^a-f0-9]/g, '')}`, t = await s.get(key, { type: 'json' });
+      if (!t) return fail('Cette proposition n’existe plus', 404);
+      const f = body.fish || {};
+      if (path === 'trade/accept' && f.id !== t.want.id) return fail('Ce n’est pas le poisson demandé');
+      await s.delete(key);
+      const back = path === 'trade/accept'
+        ? { id: randomBytes(8).toString('hex'), from: me.name, at: Date.now(), msg: `Échange accepté contre ton ${t.give.name} !`, fish: { ...cleanFish(f), fed: +f.fed || 0 } }
+        : { id: randomBytes(8).toString('hex'), from: me.name, at: Date.now(), msg: `Échange refusé, ${t.give.name} te revient.`, fish: t.give };
+      await s.setJSON(`gifts/${t.from}/${back.id}`, back);
+      return json({ trade: t });
     }
 
     return fail('Introuvable', 404);

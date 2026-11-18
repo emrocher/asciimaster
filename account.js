@@ -38,8 +38,8 @@ function myProfile() {
   const sc = showcaseFish();
   return {
     fish: G.fish.length, species: Object.keys(G.codex).length, total: SPECIES.length, photos: G.wall.length, sold: G.sold,
-    tanks: G.tanks.map((T) => ({ type: T.type, skin: T.skin || 'classique', n: fishIn(T).length })),
-    showcase: sc.map(fishLite), best: sc[0] ? fishLite(sc[0]) : null, room: G.room,
+    tanks: G.tanks.map((T) => ({ type: T.type, skin: T.skin || 'classique', n: fishIn(T).length, cap: T.cap, name: tankName(T), fish: fishIn(T).slice(0, 12).map(fishLite) })),
+    showcase: sc.map((f) => ({ ...fishLite(f), id: f.id })), best: sc[0] ? fishLite(sc[0]) : null, room: G.room,
   };
 }
 
@@ -69,7 +69,7 @@ async function syncAtStart() {
     if (!BOOTED) { if (G) enterGame(); else startOnboard(); return; }
     if (G) upload();
     if (view === 'friends') renderFriends();
-    if (NET.gifts.length) dotTab('friends');
+    if (NET.gifts.length || (NET.trades || []).length) dotTab('friends');
   } catch {}
 }
 
@@ -188,6 +188,12 @@ function renderFriends() {
     ${L ? refBox() : ''}
     <form class="search" id="srch"><input type="text" id="q" placeholder="Chercher par pseudo ou login 42…" value="${esc(NET.q)}" autocapitalize="off" spellcheck="false"><button class="btn green">Chercher</button></form>
     ${NET.results ? `<div class="grid">${NET.results.map((c) => friendCard(c, `<button class="btn small" data-prof="${esc(c.id)}">Voir</button>${relBtn(c)}`)).join('') || '<p class="sub">Personne trouvé·e avec ce nom.</p>'}</div>` : ''}
+    ${L && (NET.trades || []).length ? `<h2>Propositions d’échange</h2><div class="trades">${NET.trades.map((t) => { const mineF = G.fish.find((f) => f.id === t.want.id); return `
+      <div class="trade"><p><b>${esc(t.fromName)}</b> te propose :</p>
+        <div class="swap"><div><canvas data-tg="${t.id}"></canvas><b>${esc(t.give.name)}</b><small>${esc(SPECIES_BY_ID[t.give.sp]?.name || '?')}</small></div><span class="arrow">⇄</span>
+        <div><canvas data-tw="${t.id}"></canvas><b>${esc(t.want.name)}</b><small>${mineF ? 'ton poisson' : 'tu ne l’as plus'}</small></div></div>
+        ${t.msg ? `<p class="meta">« ${esc(t.msg)} »</p>` : ''}
+        <div class="row">${mineF ? `<button class="btn green" data-tacc="${t.id}">Accepter</button>` : ''}<button class="btn" data-tdec="${t.id}">Refuser</button></div></div>`; }).join('')}</div>` : ''}
     ${L && NET.gifts.length ? `<h2>Cadeaux reçus</h2><div class="grid">${NET.gifts.map((g) => g.type === 'egg' ? `<div class="item"><canvas class="egg" data-gift="${g.id}"></canvas><div class="name">${esc(g.egg.name)}</div><div class="meta">Parrainage : ${esc(g.msg || 'de la part de ' + g.from)}</div><button class="btn green" data-claim="${g.id}">Récupérer l’œuf</button></div>`
       : `<div class="item"><canvas data-gift="${g.id}"></canvas><div class="name">${esc(g.fish.name)}</div><div class="meta">${esc(SPECIES_BY_ID[g.fish.sp]?.name || '?')} · de la part de <b>${esc(g.from)}</b></div>${g.msg ? `<div class="meta">« ${esc(g.msg)} »</div>` : ''}<button class="btn green" data-claim="${g.id}">Accueillir</button></div>`).join('')}</div>` : ''}
     ${L && NET.reqIn.length ? `<h2>Demandes reçues</h2><div class="grid">${NET.reqIn.map((c) => friendCard(c, `<button class="btn green small" data-acc="${esc(c.id)}">Accepter</button><button class="btn small" data-dec="${esc(c.id)}">Refuser</button>`)).join('')}</div>` : ''}
@@ -201,6 +207,7 @@ function renderFriends() {
       <p><button class="btn green" id="f-get">Accueillir le poisson</button></p></details>
   </div>`;
   paintMinis('#v-friends', all);
+  requestAnimationFrame(() => (NET.trades || []).forEach((t) => { const a = document.querySelector(`#v-friends [data-tg="${t.id}"]`), b = document.querySelector(`#v-friends [data-tw="${t.id}"]`); if (a) paintFish(a, t.give); if (b) paintFish(b, G.fish.find((f) => f.id === t.want.id) || t.want); }));
   requestAnimationFrame(() => document.querySelectorAll('#v-friends [data-gift]').forEach((cv) => { const g = NET.gifts.find((x) => x.id === cv.dataset.gift); if (g) g.type === 'egg' ? paintEgg(cv, g.egg) : paintFish(cv, g.fish); }));
   $('#v-friends details').ontoggle = (ev) => { if (ev.target.open) paintAll('#v-friends', (id) => G.fish.find((f) => f.id === id)); };
 }
@@ -221,6 +228,8 @@ $('#v-friends').addEventListener('click', (ev) => {
   if (d.dec) { ev.stopPropagation(); return friendAct('friends/decline', { who: d.dec }); }
   if (d.giftTo) { ev.stopPropagation(); return giftPicker(d.giftTo); }
   if (d.claim) return claimGift(d.claim);
+  if (d.tacc) return tradeAnswer(d.tacc, true);
+  if (d.tdec) return tradeAnswer(d.tdec, false);
   if (t.id === 'ref-copy') return navigator.clipboard?.writeText(inviteLink()).then(() => (t.textContent = 'Lien copié !'));
   if (t.id === 'ref-go') return useRefCode($('#ref-in').value, (m) => { log(m); refreshMe().then(renderFriends); });
   if (d.prof && !d.send) { ev.preventDefault(); return openProfile(d.prof); }
@@ -264,6 +273,52 @@ function giftPicker(to) {
       save(); hud(); upload(true); closeModal(); log(`${f.name} est parti·e chez ${c.name} !`); rerender();
     } catch (e) { b.disabled = false; log(e.message); closeModal(); }
   }));
+}
+// ---------------------------------------------------------------- trades
+function tradePicker(u, i) {
+  const want = (u.profile?.showcase || [])[i]; if (!want || !want.id) return;
+  if (!G.fish.length) return openModal(`<h3>Aucun poisson à proposer</h3><p>Fais d’abord éclore un œuf !</p><div class="acts"><button class="btn" id="m-x">OK</button></div>`), ($('#m-x').onclick = closeModal);
+  const ws = SPECIES_BY_ID[want.sp];
+  openModal(`<h3>Échanger avec ${esc(u.name)}</h3>
+    <div class="swap"><div><canvas id="t-want"></canvas><b>${esc(want.name)}</b><small>${esc(ws?.name || '?')} · <span style="color:${RARITIES[ws?.r || 'C'].color}">${RARITIES[ws?.r || 'C'].name}</span></small></div></div>
+    <p>Choisis le poisson que tu proposes en échange. Il part tout de suite. Si ${esc(u.name)} refuse, il te revient dans tes cadeaux.</p>
+    <div class="pickfish">${G.fish.map((f) => { const r = SPECIES_BY_ID[f.sp].r; return `<button data-tf="${f.id}"><canvas data-paint="${f.id}"></canvas><b>${esc(f.name)}</b><small>${esc(spName(f))}</small><small style="color:${RARITIES[r].color}">${RARITIES[r].name}</small></button>`; }).join('')}</div>
+    <input type="text" id="t-msg" maxlength="120" placeholder="Un petit mot (optionnel)">
+    <div class="acts"><button class="btn" id="m-x">Annuler</button></div>`);
+  paintFish($('#t-want'), want); paintAll('#modal-box', (id) => G.fish.find((f) => f.id === id));
+  $('#m-x').onclick = closeModal;
+  document.querySelectorAll('[data-tf]').forEach((b) => (b.onclick = async () => {
+    const f = G.fish.find((x) => x.id === b.dataset.tf); if (!f) return;
+    b.disabled = true;
+    try {
+      await api('trade', 'POST', { to: u.id, want: want.id, fish: { ...fishLite(f), fed: f.fed || 0 }, msg: $('#t-msg').value });
+      G.fish = G.fish.filter((x) => x !== f); live.delete(f.id);
+      if (G.showcase) G.showcase = G.showcase.filter((id) => id !== f.id);
+      const w = G.wall.find((x) => x.id === f.id); if (w) w.status = 'proposé·e en échange à ' + u.name;
+      save(); hud(); upload(true); closeModal(); log(`Proposition envoyée à ${u.name} : ${f.name} contre ${want.name}`); rerender();
+    } catch (e) { b.disabled = false; log(e.message); closeModal(); }
+  }));
+}
+async function tradeAnswer(id, yes) {
+  const t = (NET.trades || []).find((x) => x.id === id); if (!t) return;
+  const mine = G.fish.find((f) => f.id === t.want.id);
+  if (yes && !mine) return log('Tu n’as plus ce poisson');
+  try {
+    await api(yes ? 'trade/accept' : 'trade/decline', 'POST', { id, fish: yes ? { ...fishLite(mine), id: mine.id, fed: mine.fed || 0 } : undefined });
+    NET.trades = NET.trades.filter((x) => x.id !== id);
+    if (yes) {
+      const o = t.give, T = G.tanks.find((x) => x.id === mine.tank) || cur();
+      G.fish = G.fish.filter((x) => x !== mine); live.delete(mine.id);
+      if (G.showcase) G.showcase = G.showcase.filter((x) => x !== mine.id);
+      const w = G.wall.find((x) => x.id === mine.id); if (w) w.status = 'échangé·e avec ' + t.fromName;
+      const f = { id: uid(), tank: T.id, sp: SPECIES_BY_ID[o.sp] ? o.sp : mine.sp, mut: MUTATIONS[o.mut] ? o.mut : null, alt: !!o.alt, jit: clamp(+o.jit || 0, -20, 20), seed: +o.seed || 1, size: clamp(+o.size || 1, 0.8, 1.2), growth: clamp(+o.growth || 0.1, 0.04, 1), name: String(o.name || 'Échange').slice(0, 20), fed: +o.fed || 0, born: now(), from: t.fromName };
+      G.fish.push(f); G.codex[f.sp] = true; takePhoto(f, true);
+      log(`Échange fait : ${f.name} arrive de chez ${t.fromName} !`);
+      openModal(`<h3>Échange réussi !</h3><p><b>${esc(f.name)}</b> (${esc(spName(f))}) a rejoint ${esc(tankName(T))}. ${esc(mine.name)} part chez ${esc(t.fromName)}.</p><canvas id="m-fish"></canvas><div class="acts"><button class="btn pink" id="m-x">Voir l’aquarium</button></div>`);
+      paintFish($('#m-fish'), f); $('#m-x').onclick = () => { closeModal(); G.cur = T.id; go('aqua'); };
+    } else log(`Proposition de ${t.fromName} refusée, son poisson lui revient.`);
+    save(); hud(); upload(true); renderFriends();
+  } catch (e) { log(e.message); await refreshMe(); renderFriends(); }
 }
 async function claimGift(id) {
   const gi = NET.gifts.find((x) => x.id === id);
@@ -327,8 +382,12 @@ function renderProfile() {
     <p class="sub">${mine ? (G.showcase && G.showcase.length ? 'Les poissons que tu as choisi de montrer.' : 'Tes poissons les plus précieux, choisis automatiquement. Tu peux choisir toi-même plus bas.') : 'Ses plus beaux poissons.'}</p>
     <div class="vitrine">${sc.map((f, i) => { const R = RARITIES[f.r || SPECIES_BY_ID[f.sp]?.r] || RARITIES.C, mu = f.mut && MUTATIONS[f.mut]; return `
       <div class="vfish" style="--rc:${R.color}"><canvas data-vf="${i}"></canvas><b>${esc(f.name)}</b><small>${esc(SPECIES_BY_ID[f.sp]?.name || '?')}</small>
-      <div class="row"><span class="tag" style="color:${R.color}">${R.name}</span>${mu ? `<span class="tag" style="color:${mu.color}">${mu.name}</span>` : ''}</div></div>`; }).join('') || '<p class="sub">Vitrine vide pour l’instant.</p>'}</div>
-    ${(p.tanks || []).length ? `<h2>${mine ? 'Mes aquariums' : 'Ses aquariums'}</h2><div class="grid">${p.tanks.map((t, i) => `<div class="item"><canvas class="tankprev" data-ptank="${i}"></canvas><div class="name">${esc(TANKS[t.type]?.name || t.type)}</div><div class="meta">${esc(TANK_SKINS[t.skin]?.name || 'Classique')} · ${t.n} poisson${t.n > 1 ? 's' : ''}</div></div>`).join('')}</div>` : ''}
+      <div class="row"><span class="tag" style="color:${R.color}">${R.name}</span>${mu ? `<span class="tag" style="color:${mu.color}">${mu.name}</span>` : ''}${!mine && rel === 'friend' && f.id ? `<button class="btn small pink" data-trade="${i}">Proposer un échange</button>` : ''}</div></div>`; }).join('') || '<p class="sub">Vitrine vide pour l’instant.</p>'}</div>
+    ${(p.tanks || []).length ? `<h2>${mine ? 'Mes aquariums' : 'Ses aquariums'} · ${p.tanks.length}</h2><div class="ptanks">${p.tanks.map((t, i) => `
+      <div class="ptank">${mine ? `<canvas class="tlive" data-ltank="${i}"></canvas>` : `<canvas class="tankprev" data-ptank="${i}"></canvas>`}
+        <div class="ptinfo"><div><b>${esc(t.name || TANKS[t.type]?.name || t.type)}</b><small>${esc(TANK_SKINS[t.skin]?.name || 'Classique')} · ${t.n}${t.cap ? '/' + t.cap : ''} poisson${t.n > 1 ? 's' : ''}</small></div>${mine ? `<button class="btn small" data-gotank="${i}">Y aller</button>` : ''}</div>
+        ${!mine && (t.fish || []).length ? `<div class="ptfish">${t.fish.map((f, j) => `<canvas title="${esc(f.name)}" data-ptf="${i}-${j}"></canvas>`).join('')}</div>` : ''}
+      </div>`).join('')}</div>` : ''}
     ${mine ? `<h2>Modifier mon profil</h2>
       <form id="p-edit" class="form wide">
         <label>Bio<input type="text" name="bio" maxlength="140" value="${esc(u.bio)}" placeholder="ex : collectionneuse de poissons glitchés"></label>
@@ -352,6 +411,8 @@ function renderProfile() {
     const best = sc[0];
     const av = $('#p-av'); if (av) { if (best && SPECIES_BY_ID[best.sp]) paintFish(av, best, { bg: '#1d1733', bg2: '#3a2a66' }); else { const F = fitCanvas(av); if (F) { F.c.fillStyle = '#2a2148'; F.c.fillRect(0, 0, F.w, F.h); F.c.fillStyle = '#ff6fb1'; F.c.font = `900 ${F.h * 0.5}px ${UI}`; F.c.textAlign = 'center'; F.c.textBaseline = 'middle'; F.c.fillText(u.name[0].toUpperCase(), F.w / 2, F.h / 2); } } }
     document.querySelectorAll('#v-profile [data-vf]').forEach((cv) => { const f = sc[+cv.dataset.vf]; if (f && SPECIES_BY_ID[f.sp]) paintFish(cv, f); });
+    document.querySelectorAll('#v-profile [data-ptf]').forEach((cv) => { const [ti, fi] = cv.dataset.ptf.split('-').map(Number), f = p.tanks[ti]?.fish?.[fi]; if (f && SPECIES_BY_ID[f.sp]) paintFish(cv, f); });
+    if (mine) { const loop = (ts) => { const cvs = document.querySelectorAll('#v-profile [data-ltank]'); if (!cvs.length) return; cvs.forEach((cv) => { const T = G.tanks[+cv.dataset.ltank]; if (T) drawTankSnap(cv, T, ts / 1000); }); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
     document.querySelectorAll('#v-profile [data-ptank]').forEach((cv) => { const t = p.tanks[+cv.dataset.ptank]; if (TANKS[t.type]) paintTankPreview(cv, t.type, TANK_SKINS[t.skin] ? t.skin : 'classique'); });
   });
   if (mine) paintAll('#v-profile', (id) => G.fish.find((f) => f.id === id));
@@ -366,6 +427,8 @@ $('#v-profile').addEventListener('click', async (ev) => {
   if (d.acc) return friendAct('friends/accept', { from: d.acc }, 'Vous êtes ami·es !');
   if (d.rm) return confirmBox('Retirer cet·te ami·e ?', '', 'Retirer', () => friendAct('friends/remove', { who: d.rm }));
   if (d.giftTo) return giftPicker(d.giftTo);
+  if (d.trade) return tradePicker(profData, +d.trade);
+  if (d.gotank) { const T = G.tanks[+d.gotank]; if (T) { G.cur = T.id; go('aqua'); } return; }
   if (d.pin) {
     G.showcase = G.showcase || [];
     if (G.showcase.includes(d.pin)) G.showcase = G.showcase.filter((x) => x !== d.pin);
