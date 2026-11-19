@@ -33,10 +33,31 @@ async function settleAuctions(s) {
     await s.delete(b.key);
     if (a.bid) {
       await sendGift(s, a.bid.by, { from: a.sellerName, auction: true, msg: `Gagné aux enchères pour ${a.bid.amount} octets !`, fish: a.fish });
+      await setOwner(s, a.fish.sp, { id: a.bid.by, name: a.bid.name });
       await sendGift(s, a.seller, { type: 'octets', from: a.bid.name, auction: true, amount: a.bid.amount, msg: `${a.fish.name} vendu·e aux enchères à ${a.bid.name}` });
     } else await sendGift(s, a.seller, { from: 'Enchères', auction: true, msg: `Personne n’a enchéri, ${a.fish.name} te revient.`, fish: a.fish });
   }
   return live.sort((x, y) => x.end - y.end);
+}
+// ------------------------------------------------------------ one fish per species in the whole game
+import { POOL } from './pool.mjs';
+const SP_R = new Map(POOL.map(([id, r, h]) => [id, { r, h }]));
+const RORD = ['C', 'R', 'E', 'L', 'M'];
+const spKey = (sp) => 'owners/' + String(sp).replace(/[^A-Za-z0-9_-]/g, '');
+async function setOwner(s, sp, u, fid) { if (!SP_R.has(sp)) return; await s.setJSON(spKey(sp), { u: u.id, name: u.name, fid: fid || null, at: Date.now() }); }
+async function ownedSet(s) { const { blobs } = await s.list({ prefix: 'owners/' }); return new Set(blobs.map((b) => b.key.slice(7))); }
+const hueD = (a, b) => { const d = Math.abs(((a - b) % 360 + 360) % 360); return Math.min(d, 360 - d); };
+// a free species of that rarity (the egg colour is a hint); falls back to the closest rarity that still has free ones
+function pickFree(taken, r, hue) {
+  const order = [r, ...RORD.slice(0, RORD.indexOf(r)).reverse(), ...RORD.slice(RORD.indexOf(r) + 1)];
+  for (const rr of order) {
+    const pool = POOL.filter(([id, x]) => x === rr && !taken.has(id)); if (!pool.length) continue;
+    const w = pool.map(([, , h]) => 1 + 2.5 * (1 - hueD(h, +hue || 0) / 180));
+    let x = Math.random() * w.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < pool.length; i++) if ((x -= w[i]) < 0) return pool[i][0];
+    return pool[0][0];
+  }
+  return null;
 }
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 const fail = (msg, status = 400) => json({ error: msg }, status);
@@ -192,6 +213,14 @@ export default async (req) => {
       await s.setJSON('cache/rarest', out);
       return json(out);
     }
+    if (path === 'species/owner' && M === 'GET') {
+      const sp = url.searchParams.get('sp') || '', o = await s.get(spKey(sp), { type: 'json' });
+      if (!o) return json({ owner: null });
+      const u = await s.get('users/' + o.u, { type: 'json' });
+      const all = (u?.profile?.tanks || []).flatMap((t) => t.fish || []).concat(u?.profile?.showcase || []), f = all.find((x) => x.sp === sp) || null;
+      return json({ owner: { id: o.u, name: u?.name || o.name, login42: u?.login42 || null }, fish: f });
+    }
+    if (path === 'species/count' && M === 'GET') { const t = await ownedSet(s); const by = {}; for (const id of t) { const r = SP_R.get(id)?.r; if (r) by[r] = (by[r] || 0) + 1; } return json({ taken: t.size, total: POOL.length, by }); }
     if (path === 'auctions' && M === 'GET') return json({ list: await settleAuctions(s), now: Date.now() });
     if (path.startsWith('u/') && M === 'GET') {
       const u = await getUser(s, low(path.slice(2)));
@@ -304,6 +333,7 @@ export default async (req) => {
       const f = body.fish || {};
       const g = { id: randomBytes(8).toString('hex'), from: me.name, at: Date.now(), msg: clip(body.msg, 120), fish: { ...cleanFish(f), fed: +f.fed || 0 } };
       await s.setJSON(`gifts/${o.id}/${g.id}`, g);
+      await setOwner(s, g.fish.sp, o);
       return json({ ok: true });
     }
     if (path === 'gift/claim' && M === 'POST') {
@@ -318,9 +348,11 @@ export default async (req) => {
     // the offered fish leaves the sender's game right away; it comes back as a gift if the friend says no
     if (path === 'trade' && M === 'POST') {
       const o = await getUser(s, low(body.to));
-      if (!o || !(me.friends || []).includes(o.id)) return fail('Tu ne peux échanger qu’avec tes ami·es');
-      const wid = clip(body.want, 24), want = (o.profile?.showcase || []).find((x) => x.id && x.id === wid);
-      if (!want) return fail('Ce poisson n’est plus dans sa vitrine');
+      if (!o || o.id === me.id) return fail('Personne introuvable');
+      const wsp = String(body.want || ''), own = await s.get(spKey(wsp), { type: 'json' });
+      if (!own || own.u !== o.id) return fail('Cette personne n’a plus ce poisson');
+      const all = (o.profile?.tanks || []).flatMap((t) => t.fish || []).concat(o.profile?.showcase || []);
+      const want = { ...(all.find((x) => x.sp === wsp) || { name: wsp }), sp: wsp };
       const { blobs } = await s.list({ prefix: 'trades/' + o.id + '/' });
       if (blobs.length >= 20) return fail('Trop de propositions en attente chez cette personne');
       const f = body.fish || {};
@@ -333,13 +365,39 @@ export default async (req) => {
       const key = `trades/${me.id}/${String(body.id || '').replace(/[^a-f0-9]/g, '')}`, t = await s.get(key, { type: 'json' });
       if (!t) return fail('Cette proposition n’existe plus', 404);
       const f = body.fish || {};
-      if (path === 'trade/accept' && f.id !== t.want.id) return fail('Ce n’est pas le poisson demandé');
+      if (path === 'trade/accept' && f.sp !== t.want.sp) return fail('Ce n’est pas le poisson demandé');
+      if (path === 'trade/accept') { await setOwner(s, t.give.sp, me); await setOwner(s, t.want.sp, { id: t.from, name: t.fromName }); }
       await s.delete(key);
       const back = path === 'trade/accept'
         ? { id: randomBytes(8).toString('hex'), from: me.name, at: Date.now(), msg: `Échange accepté contre ton ${t.give.name} !`, fish: { ...cleanFish(f), fed: +f.fed || 0 } }
         : { id: randomBytes(8).toString('hex'), from: me.name, at: Date.now(), msg: `Échange refusé, ${t.give.name} te revient.`, fish: t.give };
       await s.setJSON(`gifts/${t.from}/${back.id}`, back);
       return json({ trade: t });
+    }
+
+    // ------------------------------------------------------------ species ownership
+    if (path === 'species/hatch' && M === 'POST') {
+      const r = RORD.includes(body.r) ? body.r : 'C', sp = pickFree(await ownedSet(s), r, body.hue);
+      if (!sp) return fail('Toutes les espèces ont déjà un·e propriétaire !');
+      await setOwner(s, sp, me, clip(body.fid, 24));
+      return json({ sp });
+    }
+    if (path === 'species/release' && M === 'POST') { // sold to a collector: the species can be born again in someone's egg
+      const o = await s.get(spKey(body.sp), { type: 'json' });
+      if (o && o.u === me.id) await s.delete(spKey(body.sp));
+      return json({ ok: true });
+    }
+    if (path === 'species/claim' && M === 'POST') { // fish from before the one-per-species rule, or brought in with a code
+      const taken = await ownedSet(s), out = {};
+      for (const it of (body.list || []).slice(0, 60)) {
+        const sp = String(it.sp || ''), fid = clip(it.fid, 24); if (!SP_R.has(sp)) continue;
+        const o = taken.has(sp) ? await s.get(spKey(sp), { type: 'json' }) : null;
+        if (!o) { await setOwner(s, sp, me, fid); taken.add(sp); out[fid] = sp; continue; }
+        if (o.u === me.id && (!o.fid || o.fid === fid)) { out[fid] = sp; continue; }
+        const nsp = pickFree(taken, SP_R.get(sp).r, SP_R.get(sp).h); if (!nsp) continue;
+        await setOwner(s, nsp, me, fid); taken.add(nsp); out[fid] = nsp; // already someone else's: it is reborn as another free species of the same rarity
+      }
+      return json({ map: out });
     }
 
     // ------------------------------------------------------------ auctions

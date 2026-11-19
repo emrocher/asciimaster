@@ -246,7 +246,7 @@ function stepTank(T, dt, t) {
     if (e.x == null) { const p = randIn(g, 60, 60); e.x = p.x; e.y = p.y; }
     e.y = Math.min(e.y + dt * 70, g.sand - 34);
     const half = Math.max(0, chord(g, e.y) - 34); e.x = clamp(e.x, g.cx - half, g.cx + half);
-    if (!e.hatched && now() >= e.start + e.dur) { e.hatched = true; hatch(e); }
+    if (!e.hatched && !e.busy && now() >= e.start + e.dur && now() > (e.retry || 0)) hatchRemote(e);
   }
 
   // pellets float, then sink very slowly
@@ -361,10 +361,19 @@ function burst(T, x, y, n = 12) { const R = rt(T); for (let i = 0; i < n; i++) R
 
 // ---------------------------------------------------------------- hatching and naming
 let nameQueue = [];
-function hatch(e) {
+// every species exists once in the whole game: the server hands out a free one
+function hatchRemote(e) {
+  if (typeof logged !== 'function' || !logged()) { e.wait = true; e.retry = now() + 10000; return; }
+  e.busy = true; e.wait = false;
+  const fid = uid();
+  api('species/hatch', 'POST', { r: rollRarity(e.tier), hue: e.hue, fid })
+    .then(({ sp }) => { e.busy = false; if (e.hatched || !G.eggs.includes(e)) return; e.hatched = true; hatch(e, sp, fid); })
+    .catch((err) => { e.busy = false; e.retry = now() + 20000; log(err.message || 'Éclosion impossible pour l’instant, on réessaie'); });
+}
+function hatch(e, spId, fid) {
   const T = tankById(e.tank) || cur();
-  const rar = rollRarity(e.tier), sp = rollSpecies(rar, e.hue);
-  const f = { id: uid(), tank: T.id, sp: sp.id, mut: rollMutation(e.tier, T), alt: Math.random() < ALT_CHANCE, jit: Math.round(rnd(-14, 14)), seed: rnd(0, 6.28), size: rnd(0.9, 1.12), name: '', growth: 0.04, fed: 0, born: now() };
+  const sp = SPECIES_BY_ID[spId] || rollSpecies(rollRarity(e.tier), e.hue);
+  const f = { id: fid || uid(), reg: true, tank: T.id, sp: sp.id, mut: rollMutation(e.tier, T), alt: false, jit: Math.round(rnd(-14, 14)), seed: rnd(0, 6.28), size: rnd(0.9, 1.12), name: '', growth: 0.04, fed: 0, born: now() };
   G.fish.push(f);
   const L = liveOf(f, T); L.x = e.x; L.y = e.y - 20;
   G.eggs = G.eggs.filter((x) => x !== e);
@@ -495,7 +504,7 @@ function drawTankWorld(c, T, t, o) {
     if (e.tank !== T.id || e.x == null) continue;
     const p = clamp((now() - e.start) / e.dur, 0, 1);
     drawEgg(c, e.x, e.y, 70, e, p, t);
-    if (!o.mini) { c.font = `800 ${12 / k}px ${UI}`; c.textAlign = 'center'; c.fillStyle = 'rgba(255,255,255,.75)'; c.fillText(`${Math.max(0, Math.ceil((e.start + e.dur - now()) / 1000))} s`, e.x, e.y + 44); c.textAlign = 'left'; }
+    if (!o.mini) { c.font = `800 ${12 / k}px ${UI}`; c.textAlign = 'center'; c.fillStyle = 'rgba(255,255,255,.75)'; c.fillText(e.wait ? 'connecte-toi pour l’éclore' : e.busy ? '…' : `${Math.max(0, Math.ceil((e.start + e.dur - now()) / 1000))} s`, e.x, e.y + 44); c.textAlign = 'left'; }
   }
   // bloom: a blurred copy of the water added on top
   if (o.glow) {
@@ -1231,7 +1240,7 @@ $('#v-friends').onclick = (ev) => {
     confirmBox('Envoyer ?', `<b>${esc(f.name)}</b> va quitter ton aquarium. Tu recevras un code à envoyer à ton ami·e.`, 'Envoyer', () => {
       const body = b64e(JSON.stringify({ i: uid(), s: f.sp, m: f.mut, a: f.alt ? 1 : 0, j: f.jit, e: +f.seed.toFixed(2), z: +f.size.toFixed(2), g: +f.growth.toFixed(3), n: f.name, b: f.fed || 0 }));
       const code = `AQUA1.${body}.${sum(body)}`;
-      G.fish = G.fish.filter((x) => x !== f); live.delete(f.id); G.sent++;
+      G.fish = G.fish.filter((x) => x !== f); live.delete(f.id); G.sent++; releaseSpecies(f);
       const w = G.wall.find((x) => x.id === f.id); if (w) w.status = 'envoyé·e à un·e ami·e';
       save(); hud(); renderFriends();
       openModal(`<h3>${esc(f.name)} est prêt·e à partir</h3><p>Copie ce code et envoie-le à ton ami·e :</p><textarea readonly id="m-code">${esc(code)}</textarea><div class="acts"><button class="btn green" id="m-copy">Copier</button><button class="btn" id="m-x">Fermer</button></div>`);
@@ -1251,7 +1260,7 @@ $('#v-friends').onclick = (ev) => {
       if (!T) throw new Error('tous tes aquariums sont pleins');
       const f = { id: uid(), tank: T.id, sp: o.s, mut: MUTATIONS[o.m] ? o.m : null, alt: !!o.a, jit: clamp(+o.j || 0, -20, 20), seed: +o.e || 1, size: clamp(+o.z || 1, 0.8, 1.2), growth: clamp(+o.g || 0.1, 0.04, 1), name: String(o.n || 'Invité').slice(0, 20), fed: +o.b || 0, born: now() };
       G.fish.push(f); G.imported.push(o.i); G.codex[f.sp] = true;
-      takePhoto(f, true);
+      takePhoto(f, true); if (typeof claimSpecies === 'function') claimSpecies();
       log(`${f.name} est arrivé·e de chez ton ami·e !`);
       save(); hud(); renderFriends(); $('#f-code').value = '';
       openModal(`<h3>Bienvenue ${esc(f.name)} !</h3><p>${esc(spName(f))} a rejoint ${esc(tankName(T))}. Sa photo est dans ta chambre.</p><canvas id="m-fish"></canvas><div class="acts"><button class="btn pink" id="m-x">Voir l’aquarium</button></div>`);
@@ -1395,11 +1404,15 @@ function renderCodex() {
   $('#v-codex').innerHTML = `<div>
     <h2>Mon journal de collection</h2>
     <p class="sub">${new Set(G.wall.map((p) => p.sp)).size} espèce${new Set(G.wall.map((p) => p.sp)).size > 1 ? 's' : ''} en photo sur ${SPECIES.length} · ${w.length} photo${w.length > 1 ? 's' : ''} · ${G.sold} vendu${G.sold > 1 ? 's' : ''} · ${fmt(G.earned)} octets gagnés</p>
+    <div class="jsearch"><input type="search" id="j-q" placeholder="Chercher une fonction : printf, ldap_bind, glVertex…" autocomplete="off"><span class="sub" id="j-count"></span></div>
+    <div id="j-res"></div>
     <div id="journal">${bookHTML()}</div>
     <h2 style="margin-top:34px">Mutations possibles · ${Object.keys(MUTATIONS).length}</h2>
     <p class="sub">N’importe quelle espèce peut naître avec une mutation (et parfois en variante de couleur, ${Math.round(ALT_CHANCE * 100)} % de chance). Elles font grimper sa valeur.</p>
     <div class="muts">${Object.entries(MUTATIONS).sort((a, b) => b[1].chance - a[1].chance).map(([k, m]) => `<div class="mut"><canvas data-mut="${k}"></canvas><b style="color:${m.color}">${m.name}</b><small>${(m.chance * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} % de chance · valeur ×${String(m.value).replace('.', ',')}</small></div>`).join('')}</div></div>`;
   paintBook();
+  $('#j-q').oninput = () => { $('#j-res').innerHTML = jsearchHTML($('#j-q').value); paintJHits(); };
+  api('species/count').then((c) => { const el = $('#j-count'); if (el) el.textContent = `${fmt(c.taken)} / ${fmt(c.total)} espèces ont déjà un·e propriétaire`; }).catch(() => {});
   requestAnimationFrame(() => document.querySelectorAll('#v-codex [data-mut]').forEach((c) => paintFish(c, { sp: (SPECIES.find((x) => x.name === 'putchar') || SPECIES[0]).id, mut: c.dataset.mut, jit: 0, seed: 2, size: 1, growth: 1 })));
 }
 $('#v-codex').onclick = (ev) => bookClick(ev);

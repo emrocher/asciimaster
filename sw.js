@@ -2,8 +2,8 @@
 // Pages: network first (always the latest version), cache as a fallback.
 // Scripts, styles, icons, fonts: served from cache, refreshed in the background.
 // The server (/api) is never cached.
-const CACHE = 'aquarium-v15';
-const CORE = ['/', '/index.html', '/style.css', '/data.js', '/fish.js', '/deco.js', '/styles.js', '/game.js', '/account.js', '/onboard.js', '/server.js', '/journal.js', '/tanks.js', '/audio.js', '/market.js', '/pwa.js', '/manifest.webmanifest', '/favicon.ico', '/icons/icon-192.png'];
+const CACHE = 'aquarium-v16';
+const CORE = ['/', '/index.html', '/style.css', '/data.js', '/fish.js', '/deco.js', '/styles.js', '/game.js', '/account.js', '/onboard.js', '/server.js', '/journal.js', '/tanks.js', '/species-man3.js', '/audio.js', '/market.js', '/pwa.js', '/manifest.webmanifest', '/favicon.ico', '/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()));

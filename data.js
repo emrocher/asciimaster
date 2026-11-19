@@ -143,7 +143,7 @@ const MUTATIONS = {
   galaxie:  { name: 'Galaxie',       value: 6,   chance: .006, color: '#a78bff' },
 };
 // a colour variant: same species, colours turned around the wheel
-const ALT_CHANCE = .12;
+const ALT_CHANCE = 0; // one version of each fish: no colour variants
 
 // eggs sold in the pet shop. drop = chance of each rarity ; boost = mutation chances ×
 const EGG_TIERS = [

@@ -63,7 +63,7 @@ async function syncAtStart() {
   if (!NET.tok) return;
   try {
     const [m, sv] = await Promise.all([api('me'), api('save')]);
-    Object.assign(NET, m); meChip(); if (G) await claimOctets();
+    Object.assign(NET, m); meChip(); if (G) { await claimOctets(); await claimSpecies(); }
     let again = false; try { again = sessionStorage.getItem('aq.synced'); sessionStorage.removeItem('aq.synced'); } catch {}
     if (sv.save && migrate(JSON.parse(JSON.stringify(sv.save))) && (!G || (sv.save.last || 0) > (G.last || 0) + 15000) && !again) { useServerSave(sv.save); return; }
     if (!BOOTED) { if (G) enterGame(); else startOnboard(); return; }
@@ -236,7 +236,24 @@ $('#v-friends').addEventListener('click', (ev) => {
 });
 
 function flashMsg(m) { log(m); }
-async function refreshMe() { try { Object.assign(NET, await api('me')); await claimOctets(); } catch {} }
+async function refreshMe() { try { Object.assign(NET, await api('me')); await claimOctets(); await claimSpecies(); } catch {} }
+// fish not yet in the server registry (from before, or brought with a code): register them; a species that is
+// already someone else's is reborn as another free species of the same rarity
+async function claimSpecies() {
+  if (!G || !logged()) return;
+  for (const e of G.eggs) if (e.wait) { e.retry = 0; e.wait = false; } // logged in: waiting eggs can hatch now
+  const todo = G.fish.filter((f) => !f.reg); if (!todo.length) return;
+  try {
+    const { map } = await api('species/claim', 'POST', { list: todo.map((f) => ({ sp: f.sp, fid: f.id })) });
+    for (const f of todo) {
+      const nsp = map[f.id]; if (!nsp) continue;
+      if (nsp !== f.sp && SPECIES_BY_ID[nsp]) { const was = fname(f); f.sp = nsp; f.alt = false; live.delete(f.id); G.codex[nsp] = true; takePhoto(f, true); log(`${was} existait déjà chez quelqu’un : ton poisson renaît en ${fname(f)} !`); }
+      f.reg = true;
+    }
+    save(); hud(); upload(true);
+  } catch {}
+}
+function releaseSpecies(f) { if (logged()) api('species/release', 'POST', { sp: f.sp }).catch(() => {}); }
 // octets coming back from auctions (sold, or outbid) are added right away
 async function claimOctets() {
   if (!G) return; // no game loaded yet: keep them on the server for later
@@ -284,8 +301,10 @@ function giftPicker(to) {
   }));
 }
 // ---------------------------------------------------------------- trades
-function tradePicker(u, i) {
-  const want = (u.profile?.showcase || [])[i]; if (!want || !want.id) return;
+function tradePicker(u, i) { const w = (u.profile?.showcase || [])[i]; if (w) tradeFor(u, w); }
+function tradeFor(u, want) {
+  if (!want || !want.sp) return;
+  if (!logged()) return authBox('signup');
   if (!G.fish.length) return openModal(`<h3>Aucun poisson à proposer</h3><p>Fais d’abord éclore un œuf !</p><div class="acts"><button class="btn" id="m-x">OK</button></div>`), ($('#m-x').onclick = closeModal);
   const ws = SPECIES_BY_ID[want.sp];
   openModal(`<h3>Échanger avec ${esc(u.name)}</h3>
@@ -300,20 +319,20 @@ function tradePicker(u, i) {
     const f = G.fish.find((x) => x.id === b.dataset.tf); if (!f) return;
     b.disabled = true;
     try {
-      await api('trade', 'POST', { to: u.id, want: want.id, fish: { ...fishLite(f), fed: f.fed || 0 }, msg: $('#t-msg').value });
+      await api('trade', 'POST', { to: u.id, want: want.sp, fish: { ...fishLite(f), fed: f.fed || 0 }, msg: $('#t-msg').value });
       G.fish = G.fish.filter((x) => x !== f); live.delete(f.id);
       if (G.showcase) G.showcase = G.showcase.filter((id) => id !== f.id);
       const w = G.wall.find((x) => x.id === f.id); if (w) w.status = 'proposé·e en échange à ' + u.name;
-      save(); hud(); upload(true); closeModal(); log(`Proposition envoyée à ${u.name} : ${f.name} contre ${want.name}`); rerender();
+      save(); hud(); upload(true); closeModal(); log(`Proposition envoyée à ${u.name} : ${fname(f)} contre ${fname(want)}`); rerender();
     } catch (e) { b.disabled = false; log(e.message); closeModal(); }
   }));
 }
 async function tradeAnswer(id, yes) {
   const t = (NET.trades || []).find((x) => x.id === id); if (!t) return;
-  const mine = G.fish.find((f) => f.id === t.want.id);
+  const mine = G.fish.find((f) => f.sp === t.want.sp);
   if (yes && !mine) return log('Tu n’as plus ce poisson');
   try {
-    await api(yes ? 'trade/accept' : 'trade/decline', 'POST', { id, fish: yes ? { ...fishLite(mine), id: mine.id, fed: mine.fed || 0 } : undefined });
+    await api(yes ? 'trade/accept' : 'trade/decline', 'POST', { id, fish: yes ? { ...fishLite(mine), id: mine.id, sp: mine.sp, fed: mine.fed || 0 } : undefined });
     NET.trades = NET.trades.filter((x) => x.id !== id);
     if (yes) {
       const o = t.give, T = G.tanks.find((x) => x.id === mine.tank) || cur();
@@ -321,7 +340,7 @@ async function tradeAnswer(id, yes) {
       if (G.showcase) G.showcase = G.showcase.filter((x) => x !== mine.id);
       const w = G.wall.find((x) => x.id === mine.id); if (w) w.status = 'échangé·e avec ' + t.fromName;
       const f = { id: uid(), tank: T.id, sp: SPECIES_BY_ID[o.sp] ? o.sp : mine.sp, mut: MUTATIONS[o.mut] ? o.mut : null, alt: !!o.alt, jit: clamp(+o.jit || 0, -20, 20), seed: +o.seed || 1, size: clamp(+o.size || 1, 0.8, 1.2), growth: clamp(+o.growth || 0.1, 0.04, 1), name: String(o.name || 'Échange').slice(0, 20), fed: +o.fed || 0, born: now(), from: t.fromName };
-      G.fish.push(f); G.codex[f.sp] = true; takePhoto(f, true);
+      f.reg = true; G.fish.push(f); G.codex[f.sp] = true; takePhoto(f, true);
       log(`Échange fait : ${f.name} arrive de chez ${t.fromName} !`);
       openModal(`<h3>Échange réussi !</h3><p><b>${esc(fname(f))}</b> (${esc(spName(f))}) a rejoint ${esc(tankName(T))}. ${esc(mine.name)} part chez ${esc(t.fromName)}.</p><canvas id="m-fish"></canvas><div class="acts"><button class="btn pink" id="m-x">Voir l’aquarium</button></div>`);
       paintFish($('#m-fish'), f); $('#m-x').onclick = () => { closeModal(); G.cur = T.id; go('aqua'); };
@@ -346,7 +365,7 @@ async function claimGift(id) {
     const { gift: g } = await api('gift/claim', 'POST', { id }), o = g.fish;
     if (!SPECIES_BY_ID[o.sp]) throw new Error('Espèce inconnue');
     const f = { id: uid(), tank: T.id, sp: o.sp, mut: MUTATIONS[o.mut] ? o.mut : null, alt: !!o.alt, jit: clamp(+o.jit || 0, -20, 20), seed: +o.seed || 1, size: clamp(+o.size || 1, 0.8, 1.2), growth: clamp(+o.growth || 0.1, 0.04, 1), name: String(o.name || 'Cadeau').slice(0, 20), fed: +o.fed || 0, born: now(), from: g.from };
-    G.fish.push(f); G.codex[f.sp] = true; takePhoto(f, true);
+    f.reg = true; G.fish.push(f); G.codex[f.sp] = true; takePhoto(f, true);
     NET.gifts = NET.gifts.filter((x) => x.id !== id);
     log(`${f.name} est arrivé·e de chez ${g.from} !`); save(); hud(); upload(true); renderFriends();
     openModal(`<h3>Bienvenue ${esc(fname(f))} !</h3><p>Un cadeau de <b>${esc(g.from)}</b>. ${esc(spName(f))} a rejoint ${esc(tankName(T))}.</p><canvas id="m-fish"></canvas><div class="acts"><button class="btn pink" id="m-x">Voir l’aquarium</button></div>`);

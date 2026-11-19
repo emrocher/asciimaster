@@ -173,7 +173,7 @@ $('#v-sell').onclick = (ev) => {
     const r = G.creq.find((x) => x.id === d.ryes); if (!r) return;
     const f = G.fish.find((x) => x.id === r.fish), c = COLLECTORS.find((x) => x.id === r.c), p = reqPrice(r, now()); if (!f || !c || !p) return;
     G.creq = G.creq.filter((x) => x !== r && x.fish !== f.id);
-    G.fish = G.fish.filter((x) => x !== f); live.delete(f.id);
+    G.fish = G.fish.filter((x) => x !== f); live.delete(f.id); releaseSpecies(f);
     G.octets += p; G.sold++; G.earned += p;
     const w = G.wall.find((x) => x.id === f.id); if (w) w.status = `vendu·e à ${c.name}`;
     log(`${f.name} vendu·e à ${c.name} : +${fmt(p)} o`); sfx?.('sell');

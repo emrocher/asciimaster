@@ -605,3 +605,10 @@ button, .tabs, .tools, canvas { -webkit-user-select: none; user-select: none; -w
 .mut { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 10px; display: flex; flex-direction: column; gap: 3px; }
 .mut canvas { width: 100%; height: 80px; border-radius: 8px; }
 .mut small { color: var(--mute); }
+.jsearch { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 6px 0 12px; }
+.jsearch input { flex: 1; min-width: 220px; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: inherit; }
+.jhits { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 18px; }
+.jhit { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); cursor: pointer; text-align: left; font: inherit; }
+.jhit canvas { width: 100%; height: 64px; border-radius: 6px; }
+.jhit b { font-family: var(--mono, monospace); word-break: break-all; }
+.bpage .nothing { opacity: .55; margin-top: 30px; text-align: center; }
