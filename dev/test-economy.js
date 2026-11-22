@@ -1,0 +1,91 @@
+// Economy checks against a fresh in-memory database: node dev/test-economy.js
+import { PGlite } from '@electric-sql/pglite';
+globalThis.__localPg = new PGlite();
+const { default: api } = await import('../netlify/functions/api.mjs');
+const { q } = await import('../netlify/functions/lib/db.js');
+const { BOOSTERS, RARITY } = await import('../shared/rules.js');
+
+let fails = 0;
+const ok = (c, m) => { console.log((c ? '  ✓ ' : '  ✗ ') + m); if (!c) fails++; };
+const call = async (path, { tok, body, method } = {}) => {
+  const r = await api(new Request('http://x/api/' + path, { method: method || (body ? 'POST' : 'GET'), headers: tok ? { authorization: 'Bearer ' + tok } : {}, body: body ? JSON.stringify(body) : undefined }));
+  return { status: r.status, ...(await r.json()) };
+};
+
+console.log('accounts');
+let r = await call('signup', { body: { name: 'zzAlice', pass: 'secret1' } });
+ok(r.token && r.me.octets === 10, 'signup gives 10 Octets');
+const A = r.token;
+ok((await call('signup', { body: { name: 'zzalice', pass: 'secret1' } })).status === 400, 'pseudo taken (case-insensitive)');
+ok((await call('login', { body: { name: 'zzalice', pass: 'nope' } })).status === 401, 'wrong password refused');
+ok((await call('login', { body: { name: 'zzalice', pass: 'secret1' } })).token, 'login works');
+ok((await call('me')).status === 401, 'no token = 401');
+
+console.log('booster');
+r = await call('open', { tok: A, body: { booster: 'std' } });
+ok(r.cards?.length === 5 && r.balance === 0, '5 cards, balance 10 → 0');
+ok(r.cards.some((c) => RARITY[c.r].rank >= 2), 'at least one peu commune or better');
+ok(r.me.octets === 0 && r.me.xp > 0, 'me updated with xp');
+const first = r.cards;
+r = await call('open', { tok: A, body: { booster: 'std' } });
+ok(r.status === 402, 'no Octets = refused (' + r.error + ')');
+ok((await call('collection', { tok: A })).copies.length === 5, 'collection has exactly 5 cards');
+ok((await call('open', { tok: A, body: { booster: 'nope' } })).status === 404, 'unknown booster refused');
+
+console.log('quick sale');
+const ids = first.map((c) => c.id), gain = first.reduce((s, c) => s + RARITY[c.r].sell, 0);
+r = await call('sell', { tok: A, body: { ids: [ids[0], ids[1]] } });
+ok(r.balance === RARITY[first[0].r].sell + RARITY[first[1].r].sell, 'sold 2 cards for their price');
+r = await call('sell', { tok: A, body: { ids: [ids[0], ids[2]] } });
+ok(r.status === 409, 'selling an already sold card cancels everything');
+ok((await call('collection', { tok: A })).copies.length === 3, 'card 3 still in album after the refused sale');
+r = await call('signup', { body: { name: 'zzBob', pass: 'secret2' } });
+const B = r.token;
+ok((await call('sell', { tok: B, body: { ids: [ids[2]] } })).status === 409, 'cannot sell someone else’s card');
+const both = await Promise.all([call('sell', { tok: A, body: { ids: [ids[2]] } }), call('sell', { tok: A, body: { ids: [ids[2]] } })]);
+ok(both.filter((x) => x.status === 200).length === 1, 'same card sold twice at once: only one sale passes');
+
+console.log('daily');
+r = await call('daily', { tok: B, body: {} });
+ok(r.amount === 3 && r.balance === 13 && r.streak === 1, 'daily +3, streak 1');
+ok((await call('daily', { tok: B, body: {} })).status === 409, 'second daily refused');
+await q(`update users set last_daily = last_daily - 1 where id = 'zzbob'`);
+r = await call('daily', { tok: B, body: {} });
+ok(r.streak === 2, 'streak continues the next day');
+await q(`update users set last_daily = last_daily - 3 where id = 'zzbob'`);
+ok((await call('daily', { tok: B, body: {} })).streak === 1, 'streak resets after a missed day');
+
+console.log('ledger');
+const L = (await call('history', { tok: A })).ledger;
+const sum = L.reduce((s, e) => s + e.delta, 0);
+const bal = (await call('me', { tok: A })).me.octets;
+ok(sum === bal, `ledger sums to the balance (${sum} = ${bal})`);
+ok(L.every((e, i) => i === L.length - 1 || e.balance === L[i + 1].balance + e.delta), 'every line chains to the previous balance');
+
+console.log('cannot cheat');
+r = await call('me', { tok: A, body: { octets: 9999 } });
+ok(r.status === 404 && (await call('me', { tok: A })).me.octets === bal, 'POST me with octets does nothing');
+ok((await call('sell', { tok: A, body: { ids: ['1 or 1=1'] } })).status === 400, 'garbage ids refused');
+
+console.log('odds (3000 boosters of each kind)');
+await q(`update users set octets = 10000000 where id = 'zzbob'`);
+for (const bo of BOOSTERS.filter((b) => ['std', 'kernel', 'p42'].includes(b.id))) {
+  const n = {}; let worth = 0, wrongCol = 0, belowMin = 0;
+  for (let i = 0; i < 3000; i++) {
+    const res = (await q('select open_booster($1, $2, 0, 0) as r', ['zzbob', bo.id]))[0].r;
+    for (const c of res.cards) { n[c.r] = (n[c.r] || 0) + 1; worth += RARITY[c.r].sell; }
+    if (bo.collection) { const cols = await q('select distinct collection from cards where id = any($1)', [res.cards.map((c) => c.card)]); if (cols.some((x) => x.collection !== bo.collection)) wrongCol++; }
+    if (!res.cards.some((c) => RARITY[c.r].rank >= bo.min_rank)) belowMin++;
+  }
+  const tot = Object.values(n).reduce((a, b) => a + b, 0);
+  console.log(`  ${bo.id.padEnd(6)} ` + Object.keys(RARITY).map((k) => `${k} ${((n[k] || 0) / tot * 100).toFixed(2)}%`).join('  ') + `  | resale ${(worth / 3000).toFixed(2)} o for ${bo.price} o`);
+  ok(belowMin === 0, `${bo.id}: guarantee always met`);
+  if (bo.collection) ok(wrongCol === 0, `${bo.id}: only cards of its collection`);
+}
+const dupSerial = await q('select card_id, serial, count(*) from copies group by 1, 2 having count(*) > 1');
+ok(dupSerial.length === 0, 'every serial number is unique');
+const minted = await q('select k.id from cards k where minted <> (select count(*) from copies c where c.card_id = k.id)');
+ok(minted.length === 0, 'minted counters match the copies');
+
+console.log(fails ? `\n${fails} échec(s)` : '\ntout est bon');
+process.exit(fails ? 1 : 0);

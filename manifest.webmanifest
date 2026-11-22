@@ -1,14 +1,14 @@
 {
   "name": "aquarium.ascii",
   "short_name": "aquarium",
-  "description": "Élève des poissons faits de code, décore ta chambre et montre ta vitrine à tes potes.",
+  "description": "Collectionne le code : fonctions C, commandes Unix, projets 42 et concepts en cartes.",
   "lang": "fr",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0f1115",
-  "theme_color": "#0f1115",
+  "background_color": "#080a10",
+  "theme_color": "#080a10",
   "icons": [
     {
       "src": "icons/icon-192.png",
