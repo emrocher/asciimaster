@@ -7,19 +7,38 @@ import { RARITY } from '../shared/rules.js';
 import { sfx } from './sfx.js';
 import { adBanner, bindAdBanner } from './ads.js';
 
+// SVG filters shared by every pack: crinkled foil reflections and the little bumps of a puffy bag.
+// Attached to <html> so it survives the pages rewriting <body>.
+function ensureFilters() {
+  if (document.getElementById('pk-filters')) return;
+  const d = document.createElement('div');
+  d.innerHTML = `<svg id="pk-filters" width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+    <filter id="pk-crinkle" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.0035 0.009" numOctaves="3" seed="4" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="70" xChannelSelector="R" yChannelSelector="G"/></filter>
+    <filter id="pk-warp" x="-2%" y="-2%" width="104%" height="104%"><feTurbulence type="fractalNoise" baseFrequency="0.0035 0.009" numOctaves="1" seed="4" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="7" xChannelSelector="R" yChannelSelector="G"/></filter>
+    <filter id="pk-bumps" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.009 0.016" numOctaves="4" seed="9" result="n"/>
+      <feSpecularLighting in="n" surfaceScale="5" specularConstant="1" specularExponent="16" lighting-color="#fff" result="s"><feDistantLight azimuth="235" elevation="48"/></feSpecularLighting>
+      <feComposite in="s" in2="SourceAlpha" operator="in"/></filter>
+  </defs></svg>`;
+  document.documentElement.appendChild(d.firstChild);
+}
+
 // each booster has its own wrapper material
 export const MATERIAL = { std: ['silver', 'Argenté'], c: ['chrome', 'Chrome'], man: ['gold', 'Doré'], unix: ['clear', 'Transparent'], p42: ['holo', 'Holographique'],
   algo: ['copper', 'Cuivre'], concept: ['pearl', 'Nacré'], kernel: ['obsidian', 'Obsidienne'] };
 export function packHTML(b) {
+  ensureFilters();
   const col = b.collection ? COLLECTION[b.collection] : null;
   const hue = col ? col.hue : 255, icon = col ? col.icon : b.id === 'kernel' ? '#!' : 'am';
   const type = col ? col.name : b.id === 'kernel' ? 'Édition rare' : 'Toutes collections';
   const mat = (MATERIAL[b.id] || ['silver'])[0];
-  return `<div class="pack m-${mat}" data-pack="${esc(b.id)}" style="--h:${hue}" role="button" aria-label="Booster ${esc(b.name)}">
-    <div class="pk">${mat === 'clear' ? '<div class="pk-inside"><i></i><i></i><i></i></div>' : ''}<div class="pk-face"><span class="pk-brand">asciimaster</span>
+  const rz = ((b.sort || 0) % 2 ? 2.5 : -3) + ((b.sort || 0) % 3) * 0.6;
+  return `<div class="pack m-${mat}" data-pack="${esc(b.id)}" style="--h:${hue};--rz:${rz}deg" role="button" aria-label="Booster ${esc(b.name)}">
+    <div class="pk">${mat === 'clear' ? '<div class="pk-inside"><i></i><i></i><i></i></div>' : '<div class="pk-foil"></div>'}<div class="pk-face"><span class="pk-brand">asciimaster</span>
       <div class="pk-mid"><span class="pk-emblem">${esc(icon)}</span><span class="pk-name">${esc(b.name)}</span><span class="pk-type">${esc(type)}</span></div>
       <div class="pk-bot"><b>${b.size} CARTES</b><span class="pk-badge">${b.min_rank >= 3 ? '1 rare garantie' : '1 peu commune +'}</span></div></div>
-      <span class="pk-tear"></span><div class="pk-holo"></div><div class="pk-shine"></div><div class="pk-seal"></div></div></div>`;
+      <span class="pk-tear"></span><div class="pk-holo"></div><div class="pk-bumps"></div><div class="pk-shine"></div><div class="pk-seal"></div></div></div>`;
 }
 
 const GLOW = { R: '#4ea8ff', E: '#b57bff', L: '#ffc84a', M: '#ff6fb5' };
