@@ -79,7 +79,7 @@ function renderTop() {
 function shell() {
   document.body.innerHTML = `
   <header class="top"><div class="top-in">
-    <a class="logo" href="#/accueil"><span class="logo-mark">a.a</span><span class="word">aquarium<b>.</b>ascii</span></a>
+    <a class="logo" href="#/accueil"><span class="logo-mark">am</span><span class="word">ascii<b>master</b></span></a>
     <nav class="nav" id="nav">${NAV.map(([v, l]) => `<a href="#/${v}" data-v="${v}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[v]}</svg><span>${l}</span>${v === 'defis' ? '<i class="dot hidden"></i>' : ''}</a>`).join('')}</nav>
     <div class="top-right"><span class="lvl" id="lvl"></span><a class="octets" id="oct" href="#/profil" title="Tes Octets">${coin()}<span id="oct-n">0</span></a></div>
   </div></header>
@@ -105,7 +105,7 @@ function landing(msg) {
   document.body.innerHTML = `
   <div class="land">
     <div>
-      <a class="logo" href="#"><span class="logo-mark">a.a</span><span>aquarium<b>.</b>ascii</span></a>
+      <a class="logo" href="#"><span class="logo-mark">am</span><span>ascii<b>master</b></span></a>
       <h1>Collectionne<br><em>le code.</em></h1>
       <p class="pitch">Ouvre des boosters, découvre les fonctions C, les commandes Unix et les projets de 42 en cartes. Complète tes collections, chasse les légendaires et les mythiques.</p>
       <div class="fan tilt-zone">${cardHTML('strlen')}${cardHTML('malloc')}${cardHTML('fork')}</div>
@@ -120,7 +120,7 @@ function landing(msg) {
         <p class="err" id="auth-err">${esc(msg || '')}</p>
         <button class="btn primary big" style="width:100%" id="auth-go">Créer mon compte</button>
       </form>
-      <div id="b42"></div>
+      <div class="or">ou</div><button class="btn b42" id="b42">Continuer avec 42</button>
     </div>
   </div><div class="toast" id="toast"></div>`;
   bindTilt(document.body);
@@ -137,11 +137,7 @@ function landing(msg) {
     try { const r = await api(mode, { name: f.get('name'), pass: f.get('pass') }); setToken(r.token); await boot(); }
     catch (err) { $('#auth-err').textContent = err.message; btn.disabled = false; }
   };
-  api('config').then((c) => {
-    if (!c.oauth42) return;
-    $('#b42').innerHTML = `<div class="or">ou</div><button class="btn b42">Continuer avec 42</button>`;
-    $('#b42 button').onclick = async () => { try { location.href = (await api('42/start', { mode: 'login' })).url; } catch (e) { toast(e.message, true); } };
-  }).catch(() => {});
+  $('#b42').onclick = () => start42('login');
 }
 
 // ---------------------------------------------------------------- start
@@ -150,7 +146,7 @@ export async function boot(msg) {
   const frag = new URLSearchParams(location.hash.slice(1));
   if (frag.get('t42')) { setToken(frag.get('t42')); history.replaceState(null, '', '#/accueil'); }
   if (frag.get('e42')) { msg = frag.get('e42'); history.replaceState(null, '', location.pathname); }
-  if (frag.get('l42')) { history.replaceState(null, '', '#/profil'); }
+  if (frag.get('l42')) { history.replaceState(null, '', '#/profil'); setTimeout(() => toast(`Compte 42 lié : ${frag.get('l42')}`), 600); }
   if (!hasToken()) return landing(msg);
   try {
     const [me, config, col] = await Promise.all([api('me'), api('config'), api('collection')]);
@@ -163,6 +159,11 @@ export async function boot(msg) {
   shell();
   if (!location.hash.startsWith('#/')) history.replaceState(null, '', '#/accueil');
   route();
+}
+// 42 sign-in (login) or linking 42 to the current account (link). Only works on the online site, where the 42 secret is set.
+export async function start42(mode) {
+  try { location.href = (await api('42/start', { mode })).url; }
+  catch (e) { toast(/pas encore activée/.test(e.message) ? 'La connexion 42 marche sur le site en ligne (pas en local).' : e.message, true); }
 }
 export async function logout() { try { await api('logout', {}); } catch {} setToken(null); S.me = null; location.hash = ''; landing(); }
 

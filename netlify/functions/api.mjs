@@ -1,4 +1,4 @@
-// aquarium.ascii — the card game server. Accounts, collection, boosters and Octets.
+// asciimaster — the card game server. Accounts, collection, boosters and Octets.
 // The client never says how many Octets it has or which cards it got: it asks, and the database decides.
 import { scryptSync, randomBytes, timingSafeEqual, createHmac } from 'node:crypto';
 import { q, one } from './lib/db.js';

@@ -8,7 +8,7 @@ import { sfx } from './sfx.js';
 
 export function packHTML(b) {
   const col = b.collection ? COLLECTION[b.collection] : null;
-  const hue = col ? col.hue : 255, icon = col ? col.icon : b.id === 'kernel' ? '#!' : 'a.a';
+  const hue = col ? col.hue : 255, icon = col ? col.icon : b.id === 'kernel' ? '#!' : 'am';
   return `<div class="pack ${b.id === 'kernel' ? 'kernel' : ''}" data-pack="${esc(b.id)}" style="--h:${hue}" role="button" aria-label="Booster ${esc(b.name)}">
     <div class="pack-in"><span class="pack-top">booster</span>
       <div class="pack-mid"><span class="pack-ic">${esc(icon)}</span><span class="pack-name">${esc(b.name)}</span></div>

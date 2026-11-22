@@ -34,4 +34,4 @@ http.createServer(async (req, res) => {
     if (!url.pathname.startsWith('/api/')) { res.writeHead(404); res.end('404'); return; }
     console.error(e); res.writeHead(500); res.end('{"error":"dev server"}');
   }
-}).listen(PORT, '127.0.0.1', () => console.log(`aquarium.ascii · http://127.0.0.1:${PORT}`));
+}).listen(PORT, '127.0.0.1', () => console.log(`asciimaster · http://127.0.0.1:${PORT}`));

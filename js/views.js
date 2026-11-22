@@ -1,5 +1,5 @@
 // The six sections of the game.
-import { S, $, toast, modal, confirmBox, setMe, removeCopies, sellPrice, fmt, coin, ago, logout } from './main.js';
+import { S, $, toast, modal, confirmBox, setMe, removeCopies, sellPrice, fmt, coin, ago, logout, start42 } from './main.js';
 import { api } from './api.js';
 import { cardHTML, ghostHTML, esc, cardNo } from './card.js';
 import { CARD, CARDS, COLLECTIONS, COLLECTION } from '../shared/catalog.js';
@@ -203,7 +203,7 @@ async function profile(el, [tab = 'ledger']) {
       <div class="prof-head"><div class="avatar">${esc(me.name.slice(0, 2).toUpperCase())}</div>
         <div style="flex:1;min-width:200px"><h1 style="font-size:28px">${esc(me.name)}</h1><p class="sub">Niveau ${lv} · ${fmt(me.xp)} XP${me.login42 ? ` · 42 : ${esc(me.login42)}` : ''} · depuis le ${new Date(me.created).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
           <div class="xpbar"><i style="width:${p.toFixed(1)}%"></i></div><p class="sub" style="font-size:13px;margin-top:6px">${fmt(xpFor(lv + 1) - me.xp)} XP avant le niveau ${lv + 1}</p></div>
-        <div class="row"><button class="btn sm ghost" data-sound>${soundOn() ? 'Son : oui' : 'Son : non'}</button><button class="btn sm ghost danger" data-logout>Se déconnecter</button></div></div>
+        <div class="row">${me.v42 ? '' : '<button class="btn sm" data-link42>Lier mon compte 42</button>'}<button class="btn sm ghost" data-sound>${soundOn() ? 'Son : oui' : 'Son : non'}</button><button class="btn sm ghost danger" data-logout>Se déconnecter</button></div></div>
       <div class="stats">
         <div class="stat"><b>${fmt(me.octets)}</b><small>Octets</small></div>
         <div class="stat"><b>${st.own}/${st.all}</b><small>cartes différentes · ${st.pct} %</small></div>
@@ -216,6 +216,7 @@ async function profile(el, [tab = 'ledger']) {
     <div class="section-h"><h2>Historique</h2><div class="row"><a class="chip ${tab === 'ledger' ? 'on' : ''}" href="#/profil/ledger">Octets</a><a class="chip ${tab === 'openings' ? 'on' : ''}" href="#/profil/openings">Boosters</a></div></div>
     <section class="panel" id="hist"><p class="sub">Chargement…</p></section>`;
   el.querySelector('[data-logout]').onclick = logout;
+  const l42 = el.querySelector('[data-link42]'); if (l42) l42.onclick = () => start42('link');
   el.querySelector('[data-sound]').onclick = (e) => { setSound(!soundOn()); e.target.textContent = soundOn() ? 'Son : oui' : 'Son : non'; sfx.tap(); };
   el.querySelectorAll('.strip .card').forEach((c) => (c.onclick = () => detail(c.dataset.card)));
   const KIND = { welcome: 'Bienvenue', booster: 'Booster', quicksell: 'Revente rapide', daily: 'Récompense du jour' };

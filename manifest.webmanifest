@@ -1,6 +1,6 @@
 {
-  "name": "aquarium.ascii",
-  "short_name": "aquarium",
+  "name": "asciimaster",
+  "short_name": "asciimaster",
   "description": "Collectionne le code : fonctions C, commandes Unix, projets 42 et concepts en cartes.",
   "lang": "fr",
   "start_url": "/",
@@ -37,40 +37,5 @@
   "categories": [
     "games",
     "entertainment"
-  ],
-  "shortcuts": [
-    {
-      "name": "Mon aquarium",
-      "short_name": "Aquarium",
-      "url": "/?go=aqua",
-      "icons": [
-        {
-          "src": "icons/icon-192.png",
-          "sizes": "192x192"
-        }
-      ]
-    },
-    {
-      "name": "Animalerie",
-      "short_name": "Animalerie",
-      "url": "/?go=shop",
-      "icons": [
-        {
-          "src": "icons/icon-192.png",
-          "sizes": "192x192"
-        }
-      ]
-    },
-    {
-      "name": "Mes ami·es",
-      "short_name": "Ami·es",
-      "url": "/?go=friends",
-      "icons": [
-        {
-          "src": "icons/icon-192.png",
-          "sizes": "192x192"
-        }
-      ]
-    }
   ]
 }

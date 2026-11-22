@@ -1,4 +1,4 @@
-/* aquarium.ascii — jeu de cartes. Cards first: everything else stays calm around them. */
+/* asciimaster — jeu de cartes. Cards first: everything else stays calm around them. */
 :root {
   --bg: #080a10; --bg2: #0e111a; --panel: rgba(22, 26, 40, .72); --panel-solid: #151927; --line: rgba(255, 255, 255, .08); --line2: rgba(255, 255, 255, .14);
   --text: #eef0f7; --muted: #9aa1b8; --faint: #5f667d;
@@ -202,7 +202,8 @@ main { max-width: 1180px; margin: 0 auto; padding: 22px 16px 120px; }
 .err { color: var(--bad); font-weight: 600; min-height: 22px; margin: 4px 0 10px; font-size: 15px; }
 .or { display: flex; align-items: center; gap: 12px; color: var(--faint); font-size: 13px; margin: 16px 0; }
 .or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
-.btn.b42 { width: 100%; background: #fff; color: #000; }
+.btn.b42 { width: 100%; background: #fff; color: #000; border-color: #fff; }
+.btn.b42:hover:not(:disabled) { background: #e9e9ef; }
 
 /* ------------------------------------------------------------------ home */
 .hero { display: grid; grid-template-columns: 1fr auto; gap: 20px; align-items: center; padding: 26px; background: linear-gradient(135deg, rgba(143, 123, 255, .18), rgba(255, 111, 181, .08) 60%, transparent), var(--panel); }

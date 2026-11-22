@@ -78,7 +78,7 @@ export function ghostHTML(id) {
 }
 
 export function backHTML(r = '') {
-  return `<div class="card back ${r ? 'r-' + r : ''}"><div class="card-face"><div class="back-in"><span class="back-logo">a.a</span><span class="back-sub">aquarium.ascii</span></div></div></div>`;
+  return `<div class="card back ${r ? 'r-' + r : ''}"><div class="card-face"><div class="back-in"><span class="back-logo">am</span><span class="back-sub">asciimaster</span></div></div></div>`;
 }
 
 // holographic tilt: the light follows the pointer
