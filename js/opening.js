@@ -7,12 +7,16 @@ import { RARITY } from '../shared/rules.js';
 import { sfx } from './sfx.js';
 import { adBanner, bindAdBanner } from './ads.js';
 
+// each booster has its own wrapper material
+export const MATERIAL = { std: ['silver', 'Argenté'], c: ['chrome', 'Chrome'], man: ['gold', 'Doré'], unix: ['clear', 'Transparent'], p42: ['holo', 'Holographique'],
+  algo: ['copper', 'Cuivre'], concept: ['pearl', 'Nacré'], kernel: ['obsidian', 'Obsidienne'] };
 export function packHTML(b) {
   const col = b.collection ? COLLECTION[b.collection] : null;
   const hue = col ? col.hue : 255, icon = col ? col.icon : b.id === 'kernel' ? '#!' : 'am';
   const type = col ? col.name : b.id === 'kernel' ? 'Édition rare' : 'Toutes collections';
-  return `<div class="pack ${b.id === 'kernel' || b.id === 'std' ? b.id : ''}" data-pack="${esc(b.id)}" style="--h:${hue}" role="button" aria-label="Booster ${esc(b.name)}">
-    <div class="pk"><div class="pk-face"><span class="pk-brand">asciimaster</span>
+  const mat = (MATERIAL[b.id] || ['silver'])[0];
+  return `<div class="pack m-${mat}" data-pack="${esc(b.id)}" style="--h:${hue}" role="button" aria-label="Booster ${esc(b.name)}">
+    <div class="pk">${mat === 'clear' ? '<div class="pk-inside"><i></i><i></i><i></i></div>' : ''}<div class="pk-face"><span class="pk-brand">asciimaster</span>
       <div class="pk-mid"><span class="pk-emblem">${esc(icon)}</span><span class="pk-name">${esc(b.name)}</span><span class="pk-type">${esc(type)}</span></div>
       <div class="pk-bot"><b>${b.size} CARTES</b><span class="pk-badge">${b.min_rank >= 3 ? '1 rare garantie' : '1 peu commune +'}</span></div></div>
       <span class="pk-tear"></span><div class="pk-holo"></div><div class="pk-shine"></div><div class="pk-seal"></div></div></div>`;

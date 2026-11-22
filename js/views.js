@@ -4,7 +4,7 @@ import { api } from './api.js';
 import { cardHTML, ghostHTML, esc, cardNo } from './card.js';
 import { CARD, CARDS, COLLECTIONS, COLLECTION } from '../shared/catalog.js';
 import { RARITIES, RARITY, levelOf, xpFor } from '../shared/rules.js';
-import { openBooster, packHTML } from './opening.js';
+import { openBooster, packHTML, MATERIAL } from './opening.js';
 import { soundOn, setSound, sfx } from './sfx.js';
 import { adBanner, bindAdBanner } from './ads.js';
 
@@ -167,7 +167,7 @@ async function shop(el) {
     <div id="adslot" style="margin-bottom:22px">${adBanner()}</div>
     <div class="packs tilt-zone">${B.map((b) => `<div class="pack-item">
       ${packHTML(b)}
-      <div class="meta"><b>${esc(b.name)}</b><small>${esc(boosterDesc(b))}</small></div>
+      <div class="meta"><b>${esc(b.name)} <span class="mat">${esc((MATERIAL[b.id] || [, ''])[1])}</span></b><small>${esc(boosterDesc(b))}</small></div>
       ${oddsBar(b)}
       <button class="btn gold" data-buy="${esc(b.id)}" ${S.me.octets < b.price ? 'disabled' : ''}>Acheter · ${b.price} ${coin(1)}</button></div>`).join('')}</div>
     <div class="shop-note">

@@ -1,4 +1,4 @@
-// Database access. On Netlify: Netlify Database (Postgres, NETLIFY_DB_URL).
+// Database access. Online: a Neon Postgres database (DATABASE_URL in the Netlify env).
 // In local dev (dev/server.js): PGlite, a real Postgres compiled to WebAssembly, kept in .localdb/.
 // Every function that moves Octets or cards is a single SQL function call, so it is one transaction:
 // it either fully happens or not at all.
@@ -12,13 +12,6 @@ let ready = null;
 
 async function connect() {
   if (globalThis.__localPg) { const pg = globalThis.__localPg; return async (text, params) => (await pg.query(text, params)).rows; }
-  // Netlify Database (NETLIFY_DB_URL, credentials may rotate: the package handles it)
-  if (process.env.NETLIFY_DB_URL || globalThis.Netlify?.env?.get?.('NETLIFY_DB_URL')) {
-    const { getDatabase } = await import('@netlify/database');
-    const d = getDatabase();
-    if (d.driver === 'serverless') return (text, params) => d.httpClient.query(text, params);
-    return async (text, params) => (await d.pool.query(text, params)).rows;
-  }
   const url = process.env.NETLIFY_DATABASE_URL || process.env.DATABASE_URL;
   if (!url) throw new Error('NO_DATABASE');
   const { neon } = await import('@neondatabase/serverless');
