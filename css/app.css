@@ -523,3 +523,15 @@ main { max-width: 1180px; margin: 0 auto; padding: 22px 16px 120px; }
 .ad-kernel { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 6px; background: #140c0d; padding-bottom: 60px; }
 .ad-kernel span { font: 800 64px/1 var(--mono); color: #e5484d; }
 .ad-kernel b { font: 800 22px/1 var(--mono); letter-spacing: .3em; }
+
+/* packs: titles only, printed big on the foil */
+.pk-face { justify-items: start; text-align: left; padding: 12cqw 9cqw 11cqw; }
+.pk-mid { align-self: center; justify-items: start; gap: 3cqw; margin-top: -6cqw; }
+.pk-name { font: 800 18cqw/.92 var(--font); letter-spacing: -.045em; }
+.pk-type { font: 700 5.6cqw/1.1 var(--font); letter-spacing: .02em; text-transform: none; opacity: .9; }
+.pk-bot { justify-items: start; }
+.pk-bot b { font: 700 4.8cqw/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; opacity: .8; }
+.pack.m-clear .pk-mid { align-self: end; justify-items: start; margin: 0 -2cqw 2cqw; padding: 4cqw 5cqw; }
+.pack.m-clear .pk-name { font-size: 14cqw; }
+.pack.m-silver .pk-name, .pack.m-holo .pk-name, .pack.m-pearl .pk-name { color: #121317; }
+.pack.m-gold .pk-name { color: #3a2400; }

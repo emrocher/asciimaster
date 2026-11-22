@@ -36,8 +36,8 @@ export function packHTML(b) {
   const rz = ((b.sort || 0) % 2 ? 2.5 : -3) + ((b.sort || 0) % 3) * 0.6;
   return `<div class="pack m-${mat}" data-pack="${esc(b.id)}" style="--h:${hue};--rz:${rz}deg" role="button" aria-label="Booster ${esc(b.name)}">
     <div class="pk">${mat === 'clear' ? '<div class="pk-inside"><i></i><i></i><i></i></div>' : '<div class="pk-foil"></div>'}<div class="pk-face"><span class="pk-brand">asciimaster</span>
-      <div class="pk-mid"><span class="pk-emblem">${esc(icon)}</span><span class="pk-name">${esc(b.name)}</span><span class="pk-type">${esc(type)}</span></div>
-      <div class="pk-bot"><b>${b.size} CARTES</b><span class="pk-badge">${b.min_rank >= 3 ? '1 rare garantie' : '1 peu commune +'}</span></div></div>
+      <div class="pk-mid"><span class="pk-name">${esc(b.name)}</span>${type.toLowerCase() !== b.name.toLowerCase() ? `<span class="pk-type">${esc(type)}</span>` : ''}</div>
+      <div class="pk-bot"><b>${b.size} cartes</b></div></div>
       <span class="pk-tear"></span><div class="pk-holo"></div><div class="pk-bumps"></div><div class="pk-shine"></div><div class="pk-seal"></div></div></div>`;
 }
 
