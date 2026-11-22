@@ -84,14 +84,14 @@ export function backHTML(r = '') {
 // holographic tilt: the light follows the pointer
 export function bindTilt(root) {
   root.addEventListener('pointermove', (e) => {
-    const el = e.target.closest?.('.card:not(.ghost):not(.back)'); if (!el || !el.closest('.tilt-zone')) return;
+    const el = e.target.closest?.('.card:not(.ghost):not(.back), .pack'); if (!el || !el.closest('.tilt-zone')) return;
     const b = el.getBoundingClientRect(), x = (e.clientX - b.left) / b.width, y = (e.clientY - b.top) / b.height;
     el.style.setProperty('--mx', (x * 100).toFixed(1) + '%'); el.style.setProperty('--my', (y * 100).toFixed(1) + '%');
     el.style.setProperty('--rx', ((0.5 - y) * 14).toFixed(2) + 'deg'); el.style.setProperty('--ry', ((x - 0.5) * 16).toFixed(2) + 'deg');
     el.classList.add('lit');
   });
   root.addEventListener('pointerout', (e) => {
-    const el = e.target.closest?.('.card'); if (!el || el.contains(e.relatedTarget)) return;
+    const el = e.target.closest?.('.card, .pack'); if (!el || el.contains(e.relatedTarget)) return;
     el.classList.remove('lit'); el.style.removeProperty('--rx'); el.style.removeProperty('--ry');
   });
 }

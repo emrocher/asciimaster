@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@neondatabase/serverless": "^1.0.2"
+    "@neondatabase/serverless": "^1.0.2",
+    "@netlify/database": "^2.0.3"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.3.14"

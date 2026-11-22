@@ -10,48 +10,84 @@ import { adBanner, bindAdBanner } from './ads.js';
 export function packHTML(b) {
   const col = b.collection ? COLLECTION[b.collection] : null;
   const hue = col ? col.hue : 255, icon = col ? col.icon : b.id === 'kernel' ? '#!' : 'am';
+  const type = col ? col.name : b.id === 'kernel' ? 'Édition rare' : 'Toutes collections';
   return `<div class="pack ${b.id === 'kernel' || b.id === 'std' ? b.id : ''}" data-pack="${esc(b.id)}" style="--h:${hue}" role="button" aria-label="Booster ${esc(b.name)}">
-    <div class="pack-in"><span class="pack-top">booster</span>
-      <div class="pack-mid"><span class="pack-ic">${esc(icon)}</span><span class="pack-name">${esc(b.name)}</span></div>
-      <span class="pack-bot">${b.size} cartes</span></div></div>`;
+    <div class="pk"><div class="pk-face"><span class="pk-brand">asciimaster</span>
+      <div class="pk-mid"><span class="pk-emblem">${esc(icon)}</span><span class="pk-name">${esc(b.name)}</span><span class="pk-type">${esc(type)}</span></div>
+      <div class="pk-bot"><b>${b.size} CARTES</b><span class="pk-badge">${b.min_rank >= 3 ? '1 rare garantie' : '1 peu commune +'}</span></div></div>
+      <span class="pk-tear"></span><div class="pk-holo"></div><div class="pk-shine"></div><div class="pk-seal"></div></div></div>`;
 }
 
 const GLOW = { R: '#4ea8ff', E: '#b57bff', L: '#ffc84a', M: '#ff6fb5' };
 const RAY = { E: 'rgba(181,123,255,.16)', L: 'rgba(255,200,74,.2)', M: 'rgba(255,140,220,.2)' };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export function openBooster(bo, after) {
+export function openBooster(bo, after, fromEl) {
   const ov = document.createElement('div');
   ov.className = 'opening';
-  ov.innerHTML = `<div class="rays"></div><div class="stage">${packHTML(bo)}</div><div class="flash"></div>
-    <div class="counter"></div><button class="btn sm ghost skip hidden">Tout révéler</button><p class="hint">Touche le booster pour l’ouvrir</p>`;
+  const glowc = bo.id === 'kernel' ? '#ff5466' : bo.collection ? `hsl(${COLLECTION[bo.collection].hue} 90% 65%)` : '#d4ff3a';
+  ov.innerHTML = `<div class="rays"></div><div class="stage" style="--glowc:${glowc}">
+      <div class="pk-wrap"><div class="pk-float"><div class="half bot">${packHTML(bo)}</div><div class="half top">${packHTML(bo)}</div><div class="slit"></div><div class="cut"></div></div></div></div>
+    <div class="flash"></div><div class="counter"></div><button class="btn sm ghost skip hidden">Tout révéler</button><p class="hint">Glisse le long du haut pour déchirer</p>`;
   document.body.appendChild(ov);
   document.body.style.overflow = 'hidden';
   const $ = (s) => ov.querySelector(s);
   const close = () => { ov.remove(); document.body.style.overflow = ''; after?.(); };
+  const wrap = $('.pk-wrap'), cut = $('.cut');
 
-  // the server draws the cards right away; the pack waits for a tap
+  // the pack flies from the shop shelf to the middle of the screen
+  if (fromEl?.isConnected) {
+    const a = fromEl.getBoundingClientRect(), z = wrap.getBoundingClientRect();
+    wrap.style.transform = `translate(${a.left + a.width / 2 - (z.left + z.width / 2)}px, ${a.top + a.height / 2 - (z.top + z.height / 2)}px) scale(${a.width / z.width})`;
+    void wrap.offsetWidth; wrap.classList.add('fly'); wrap.style.transform = '';
+  }
+  const chip = document.querySelector('#oct');
+  if (chip) { const r = chip.getBoundingClientRect(), sp = document.createElement('div'); sp.className = 'spend'; sp.textContent = `−${bo.price}`; sp.style.left = r.left + 14 + 'px'; sp.style.top = r.bottom + 4 + 'px'; document.body.appendChild(sp); setTimeout(() => sp.remove(), 1200); }
+  sfx.coin();
+
+  // the server draws the cards right away; the pack waits to be torn
   const res = api('open', { booster: bo.id }).then((r) => { addCopies(r.cards); setMe(r.me); return r; });
   res.catch((e) => { close(); toast(e.message, true); });
 
-  let opened = false;
-  $('.pack').onclick = async () => {
+  // tear: drag across the pack (or just tap and it tears by itself)
+  let p = 0, startX = null, opened = false, moved = false;
+  const setP = (v) => { p = Math.max(p, Math.min(1, v)); cut.style.setProperty('--p', p.toFixed(3)); };
+  const stage = $('.stage');
+  stage.addEventListener('pointerdown', (e) => { if (opened) return; startX = e.clientX; moved = false; try { stage.setPointerCapture(e.pointerId); } catch {} });
+  stage.addEventListener('pointermove', (e) => {
+    if (opened || startX === null) return;
+    const w = wrap.getBoundingClientRect().width, d = (e.clientX - startX) / (w * 0.8);
+    if (Math.abs(e.clientX - startX) > 6) moved = true;
+    if (moved) { setP(Math.abs(d)); if (p > 0.03 && Math.random() < 0.3) sfx.flip(); if (p >= 0.6) tearOpen(); }
+  });
+  stage.addEventListener('pointerup', () => {
+    if (opened || startX === null) return; startX = null;
+    if (!moved || p < 0.6) { // a tap, or not far enough: finish the tear smoothly
+      const t0 = performance.now(), from = p;
+      const step = (t) => { const k = Math.min(1, (t - t0) / 450); p = 0; setP(from + (1 - from) * k); if (k < 1 && !opened) requestAnimationFrame(step); else tearOpen(); };
+      requestAnimationFrame(step);
+    }
+  });
+
+  async function tearOpen() {
     if (opened) return; opened = true;
-    const pack = $('.pack'); pack.classList.add('shake'); $('.hint').textContent = '';
-    sfx.tap();
-    let r; try { [r] = await Promise.all([res, wait(700)]); } catch { return; }
-    sfx.tear(); pack.classList.remove('shake'); pack.classList.add('torn');
+    $('.hint').textContent = ''; wrap.classList.add('charged');
+    let r; try { [r] = await Promise.all([res, wait(350)]); } catch { return; }
+    wrap.classList.remove('charged'); sfx.tear(); wrap.classList.add('opened');
     $('.flash').classList.add('go');
-    await wait(380);
+    await wait(420);
     deal(r);
-  };
+  }
 
   function deal(r) {
     const cards = r.cards.slice().sort((a, b) => RARITY[a.r].rank - RARITY[b.r].rank);
     const stage = $('.stage');
-    stage.innerHTML = cards.map((c, i) => `<div class="flip deal" style="z-index:${cards.length - i};animation-delay:${i * 70}ms" data-i="${i}">
+    stage.querySelectorAll('.flip').forEach((x) => x.remove());
+    stage.insertAdjacentHTML('afterbegin', cards.map((c, i) => `<div class="flip rise" style="z-index:${cards.length - i};animation-delay:${i * 40}ms" data-i="${i}">
       <div class="flip-in"><div class="side">${backHTML(RARITY[c.r].rank >= 3 ? c.r : '')}</div><div class="side front">${cardHTML(c.card, { serial: c.serial, isNew: c.new })}</div></div>
-      <div class="rar-label" style="color:${GLOW[c.r] || '#c8cde0'}">${RARITY[c.r].name}</div></div>`).join('');
+      <div class="rar-label" style="color:${GLOW[c.r] || '#c8cde0'}">${RARITY[c.r].name}</div></div>`).join(''));
+    setTimeout(() => wrap.classList.add('drop'), 560);
+    setTimeout(() => wrap.remove(), 1400);
     $('.skip').classList.remove('hidden');
     $('.skip').onclick = () => summary(r);
     let i = 0, busy = false;

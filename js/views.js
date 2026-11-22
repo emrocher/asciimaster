@@ -165,7 +165,7 @@ async function shop(el) {
   el.innerHTML = `
     <div class="section-h" style="margin-top:6px"><div><h2 style="font-size:28px">Boutique</h2><p class="sub">Chaque booster contient ${B[0].size} cartes tirées au hasard par le serveur. Les doublons sont possibles.</p></div></div>
     <div id="adslot" style="margin-bottom:22px">${adBanner()}</div>
-    <div class="packs">${B.map((b) => `<div class="pack-item">
+    <div class="packs tilt-zone">${B.map((b) => `<div class="pack-item">
       ${packHTML(b)}
       <div class="meta"><b>${esc(b.name)}</b><small>${esc(boosterDesc(b))}</small></div>
       ${oddsBar(b)}
@@ -179,7 +179,7 @@ async function shop(el) {
   el.querySelectorAll('[data-buy], .pack[data-pack]').forEach((b) => (b.onclick = () => {
     const bo = B.find((x) => x.id === (b.dataset.buy || b.dataset.pack));
     if (S.me.octets < bo.price) return toast(`Il te faut ${bo.price} Octets. Regarde une pub, récupère ta récompense du jour ou vends des doublons.`, true);
-    openBooster(bo, () => shop(el));
+    openBooster(bo, () => shop(el), b.closest('.pack-item')?.querySelector('.pack'));
   }));
 }
 const boosterDesc = (b) => ({ std: 'Toutes les collections. Au moins une peu commune.', kernel: 'Une rare garantie, et bien plus de chances d’épique, de légendaire et de mythique.' }[b.id]
