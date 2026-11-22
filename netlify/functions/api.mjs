@@ -2,7 +2,7 @@
 // The client never says how many Octets it has or which cards it got: it asks, and the database decides.
 import { scryptSync, randomBytes, timingSafeEqual, createHmac } from 'node:crypto';
 import { q, one } from './lib/db.js';
-import { START_OCTETS, DAILY, XP, levelOf } from '../../shared/rules.js';
+import { START_OCTETS, DAILY, XP, ADS, levelOf } from '../../shared/rules.js';
 
 export const config = { path: '/api/*' };
 
@@ -26,6 +26,8 @@ const ERR = {
   ALREADY: ['Déjà récupéré aujourd’hui. Reviens demain !', 409], NO_BOOSTER: ['Ce booster n’est plus en vente.', 404],
   NOTHING: ['Aucune carte choisie.', 400], TOO_MANY: ['Trop de cartes d’un coup.', 400], NO_USER: ['Compte introuvable.', 404],
   EMPTY_POOL: ['Ce booster est vide pour l’instant.', 500],
+  AD_LIMIT: ['Plus de pubs pour aujourd’hui. Reviens demain !', 429], AD_WAIT: ['Petite pause entre deux pubs, réessaie dans quelques secondes.', 429],
+  AD_EARLY: ['La pub n’était pas finie.', 400], AD_GONE: ['Cette pub a expiré, relance-en une.', 409],
 };
 const sqlErr = (e) => { const m = String(e?.message || '').match(/\b([A-Z_]{4,})\b/); return m && ERR[m[1]] ? fail(...ERR[m[1]]) : null; };
 
@@ -52,6 +54,8 @@ async function meView(u) {
   const st = await one(`select count(*)::int as copies, count(distinct card_id)::int as unique_cards,
       count(*) filter (where state = 'auction')::int as on_market
     from copies where owner_id = $1 and state in ('album', 'auction')`, [u.id]);
+  const ad = await one(`select count(*) filter (where day = (now() at time zone 'Europe/Paris')::date and claimed_at is not null)::int as today,
+      extract(epoch from max(claimed_at))::float8 as last from ad_views where user_id = $1`, [u.id]);
   const xp = +u.xp, last = u.last_daily ? isoDay(u.last_daily) : null, today = todayParis();
   const yesterday = new Date(Date.parse(today) - 864e5).toISOString().slice(0, 10);
   const streak = last === today || last === yesterday ? u.streak : 0;
@@ -60,6 +64,8 @@ async function meView(u) {
     octets: +u.octets, xp, level: levelOf(xp), streak,
     daily: { ready: last !== today, next: DAILY[streak % DAILY.length] },
     stats: st,
+    ads: { today: ad.today, left: Math.max(0, ADS.perDay - ad.today), next: ADS.rewards[ad.today % ADS.rewards.length], step: ad.today % ADS.rewards.length,
+      wait: ad.last ? Math.max(0, Math.ceil(ad.last + ADS.cooldown - Date.now() / 1000)) : 0 },
   };
 }
 async function createUser({ id, name, pass, login42 = null, v42 = false }) {
@@ -85,7 +91,7 @@ export default async (req) => {
         q('select code, rank, name, sell from rarities order by rank'),
         q('select id, name, price, size, collection, odds, min_rank, sort from boosters where active order by sort'),
       ]);
-      return json({ oauth42: ft42On(), start: START_OCTETS, daily: DAILY, rarities, boosters });
+      return json({ oauth42: ft42On(), start: START_OCTETS, daily: DAILY, ads: ADS, rarities, boosters });
     }
     // the latest big pulls, for the home page news
     if (path === 'feed' && M === 'GET') {
@@ -176,6 +182,12 @@ export default async (req) => {
 
     if (path === 'daily' && M === 'POST') {
       const r = (await q('select claim_daily($1, $2::int[], $3) as r', [me.id, DAILY, XP.daily]))[0].r;
+      return json({ ...r, me: await meView(await one('select * from users where id = $1', [me.id])) });
+    }
+
+    if (path === 'ad/start' && M === 'POST') return json((await q('select ad_start($1, $2, $3) as r', [me.id, ADS.perDay, ADS.cooldown]))[0].r);
+    if (path === 'ad/claim' && M === 'POST') {
+      const r = (await q('select ad_claim($1, $2, $3, $4::int[], $5) as r', [me.id, Math.floor(+body.ad) || 0, ADS.seconds, ADS.rewards, ADS.perDay]))[0].r;
       return json({ ...r, me: await meView(await one('select * from users where id = $1', [me.id])) });
     }
 

@@ -67,6 +67,23 @@ r = await call('me', { tok: A, body: { octets: 9999 } });
 ok(r.status === 404 && (await call('me', { tok: A })).me.octets === bal, 'POST me with octets does nothing');
 ok((await call('sell', { tok: A, body: { ids: ['1 or 1=1'] } })).status === 400, 'garbage ids refused');
 
+console.log('ads');
+let ad = await call('ad/start', { tok: B, body: {} });
+ok(ad.ad > 0, 'ad started');
+ok((await call('ad/claim', { tok: B, body: { ad: ad.ad } })).status === 400, 'claim before the end refused');
+await q(`update ad_views set started_at = now() - interval '16 seconds' where id = $1`, [ad.ad]);
+const before = (await call('me', { tok: B })).me.octets;
+r = await call('ad/claim', { tok: B, body: { ad: ad.ad } });
+ok(r.amount === 3 && r.balance === before + 3, 'reward +3 after 15 s');
+ok((await call('ad/claim', { tok: B, body: { ad: ad.ad } })).status === 409, 'same ad cannot be claimed twice');
+ok((await call('ad/start', { tok: B, body: {} })).status === 429, 'cooldown between two ads');
+ok((await call('ad/claim', { tok: A, body: { ad: ad.ad } })).status === 409, 'cannot claim someone else’s ad');
+for (let k = 0; k < 8; k++) { await q(`update ad_views set claimed_at = now() - interval '1 minute' where user_id = 'zzbob'`); const a = await call('ad/start', { tok: B, body: {} }); await q(`update ad_views set started_at = now() - interval '16 seconds' where id = $1`, [a.ad]); await call('ad/claim', { tok: B, body: { ad: a.ad } }); }
+await q(`update ad_views set claimed_at = now() - interval '1 minute' where user_id = 'zzbob'`);
+ok((await call('ad/start', { tok: B, body: {} })).status === 429, 'daily cap of 9 ads');
+const adSum = (await q(`select sum(reward)::int as s from ad_views where user_id = 'zzbob'`))[0].s;
+ok(adSum === 30, '9 ads = 30 Octets (3 boosters)');
+
 console.log('odds (3000 boosters of each kind)');
 await q(`update users set octets = 10000000 where id = 'zzbob'`);
 for (const bo of BOOSTERS.filter((b) => ['std', 'kernel', 'p42'].includes(b.id))) {

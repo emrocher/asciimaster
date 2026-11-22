@@ -1,3 +1,4 @@
 [build]
-  publish = "."
+  command = "node dev/build.js"
+  publish = "dist"
   functions = "netlify/functions"

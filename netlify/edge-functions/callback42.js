@@ -2,7 +2,7 @@
 // but lets the edge network through. So the edge swaps the 42 code for the player's login, signs it,
 // and hands it to /api/42/finish where the normal server does the account work.
 const FT_UID = 'u-s4t2ud-3af0c0efd79e44e5494abd7122eab4108af39d5afd05ccefd74c60754373aec6';
-const HEAD = { 'user-agent': 'aquarium-ascii/1.0 (+https://aquarium-ascii.netlify.app)', accept: 'application/json' };
+const HEAD = { 'user-agent': 'asciimaster/1.0 (+https://asciimaster.netlify.app)', accept: 'application/json' };
 
 const back = (url, frag) => Response.redirect(url.origin + '/#' + new URLSearchParams(frag), 302);
 async function sign(key, msg) {

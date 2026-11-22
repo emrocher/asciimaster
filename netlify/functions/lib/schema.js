@@ -1,6 +1,6 @@
 // The database. Bump SCHEMA_VERSION after any change: statements are re-run on the next server start,
 // so each one must be safe to run again (if not exists / create or replace).
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const SCHEMA = [
   // ---------------------------------------------------------------- players
@@ -161,6 +161,44 @@ export const SCHEMA = [
     update users set last_daily = today, streak = s, xp = xp + p_xp where id = p_user;
     bal := money(p_user, amount, 'daily', today::text);
     return json_build_object('amount', amount, 'streak', s, 'balance', bal);
+  end $$`,
+
+  // ---------------------------------------------------------------- rewarded ads
+  `create table if not exists ad_views (
+    id bigserial primary key, user_id text not null references users(id),
+    started_at timestamptz not null default now(), claimed_at timestamptz, reward int,
+    day date not null default (now() at time zone 'Europe/Paris')::date
+  )`,
+  `create index if not exists ad_views_user on ad_views(user_id, day)`,
+  // start an ad: refused if the daily cap is reached or the last one was too recent
+  `create or replace function ad_start(p_user text, p_per_day int, p_cooldown int) returns json
+  language plpgsql as $$
+  declare today date := (now() at time zone 'Europe/Paris')::date; n int; last timestamptz; aid bigint;
+  begin
+    perform 1 from users where id = p_user for update;
+    select count(*) into n from ad_views where user_id = p_user and day = today and claimed_at is not null;
+    if n >= p_per_day then raise exception 'AD_LIMIT'; end if;
+    select max(claimed_at) into last from ad_views where user_id = p_user;
+    if last is not null and last > now() - make_interval(secs => p_cooldown) then raise exception 'AD_WAIT'; end if;
+    delete from ad_views where user_id = p_user and claimed_at is null;
+    insert into ad_views (user_id) values (p_user) returning id into aid;
+    return json_build_object('ad', aid);
+  end $$`,
+  // claim the reward: only once, only after the ad really lasted p_secs seconds
+  `create or replace function ad_claim(p_user text, p_ad bigint, p_secs int, p_rewards int[], p_per_day int) returns json
+  language plpgsql as $$
+  declare today date := (now() at time zone 'Europe/Paris')::date; a ad_views%rowtype; n int; amount int; bal bigint;
+  begin
+    perform 1 from users where id = p_user for update;
+    select * into a from ad_views where id = p_ad and user_id = p_user for update;
+    if not found or a.claimed_at is not null then raise exception 'AD_GONE'; end if;
+    if a.started_at > now() - make_interval(secs => p_secs) then raise exception 'AD_EARLY'; end if;
+    select count(*) into n from ad_views where user_id = p_user and day = today and claimed_at is not null;
+    if n >= p_per_day then raise exception 'AD_LIMIT'; end if;
+    amount := p_rewards[(n % array_length(p_rewards, 1)) + 1];
+    update ad_views set claimed_at = now(), reward = amount, day = today where id = p_ad;
+    bal := money(p_user, amount, 'ad', null);
+    return json_build_object('amount', amount, 'balance', bal, 'today', n + 1);
   end $$`,
 
   // sync rules and catalogue from the code: insert or update, never delete (cards that leave are only deactivated)
