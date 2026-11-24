@@ -1,7 +1,8 @@
 // 42 sign-in, step 2. 42 sits behind Cloudflare, which turns away Netlify's regular function servers
 // but lets the edge network through. So the edge swaps the 42 code for the player's login, signs it,
 // and hands it to /api/42/finish where the normal server does the account work.
-const FT_UID = 'u-s4t2ud-3af0c0efd79e44e5494abd7122eab4108af39d5afd05ccefd74c60754373aec6';
+// the 42 app id is public (it shows in the 42 sign-in address); FT_UID in the env overrides it
+const ftUid = () => Netlify.env.get('FT_UID') || 'u-s4t2ud-ccacd66d0ab83f321470aa66b6ad75d923971186a9d1c1f8afe3b466b1000c45';
 const HEAD = { 'user-agent': 'asciimaster/1.0 (+https://asciimaster.netlify.app)', accept: 'application/json' };
 
 const back = (url, frag) => Response.redirect(url.origin + '/#' + new URLSearchParams(frag), 302);
@@ -17,7 +18,7 @@ export default async (req) => {
   const secret = Netlify.env.get('FT_SECRET');
   if (!secret) return back(url, { e42: 'La connexion 42 n’est pas encore activée.' });
   const redirect = Netlify.env.get('FT_REDIRECT') || url.origin + '/api/42/callback';
-  const tr = await fetch('https://api.intra.42.fr/oauth/token', { method: 'POST', headers: { ...HEAD, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', client_id: FT_UID, client_secret: secret, code, redirect_uri: redirect, state: st }) });
+  const tr = await fetch('https://api.intra.42.fr/oauth/token', { method: 'POST', headers: { ...HEAD, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', client_id: ftUid(), client_secret: secret, code, redirect_uri: redirect, state: st }) });
   if (!tr.ok) { let d = String(tr.status); try { const e = await tr.json(); d = e.error_description || e.error || d; } catch {} return back(url, { e42: `42 a refusé la connexion (${d}), réessaie.` }); }
   const { access_token } = await tr.json();
   const mr = await fetch('https://api.intra.42.fr/v2/me', { headers: { ...HEAD, authorization: 'Bearer ' + access_token } });

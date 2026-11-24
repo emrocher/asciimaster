@@ -11,7 +11,7 @@ const NAME_RE = /^[a-z0-9_-]{3,16}$/, L42_RE = /^[a-z0-9-]{2,20}$/;
 const MAX_BODY = 20_000;
 
 // 42 sign-in (OAuth): the app id is public (it shows in the 42 sign-in address); the secret stays in the env (FT_SECRET)
-const FT_UID = process.env.FT_UID || 'u-s4t2ud-3af0c0efd79e44e5494abd7122eab4108af39d5afd05ccefd74c60754373aec6';
+const FT_UID = process.env.FT_UID || 'u-s4t2ud-ccacd66d0ab83f321470aa66b6ad75d923971186a9d1c1f8afe3b466b1000c45';
 const ft42On = () => !!(FT_UID && process.env.FT_SECRET);
 const ftRedirect = (url) => process.env.FT_REDIRECT || url.origin + '/api/42/callback';
 const backTo = (url, frag) => new Response(null, { status: 302, headers: { location: url.origin + '/#' + new URLSearchParams(frag).toString(), 'cache-control': 'no-store' } });
