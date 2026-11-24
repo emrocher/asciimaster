@@ -215,7 +215,7 @@ export default async (req) => {
 
     if (path === 'ad/start' && M === 'POST') return json((await q('select ad_start($1, $2, $3) as r', [me.id, ADS.perDay, ADS.cooldown]))[0].r);
     if (path === 'ad/claim' && M === 'POST') {
-      const r = (await q('select ad_claim($1, $2, $3, $4::int[], $5) as r', [me.id, Math.floor(+body.ad) || 0, ADS.seconds, ADS.rewards, ADS.perDay]))[0].r;
+      const r = (await q('select ad_claim($1, $2, $3, $4::int[], $5) as r', [me.id, Math.floor(+body.ad) || 0, ADS.minSeconds, ADS.rewards, ADS.perDay]))[0].r;
       return json({ ...r, me: await meView(await one('select * from users where id = $1', [me.id])) });
     }
 

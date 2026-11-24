@@ -3,6 +3,39 @@
 import { S, toast, setMe, coin } from './main.js';
 import { api } from './api.js';
 import { sfx } from './sfx.js';
+import { AD_NETWORK } from '../shared/rules.js';
+
+// ---- Google H5 Games Ads (rewarded). Loaded once; if it is blocked or has no ad, the house ad plays instead.
+let netReady = null;
+function loadNetwork() {
+  if (!AD_NETWORK.client) return Promise.resolve(false);
+  if (netReady) return netReady;
+  netReady = new Promise((res) => {
+    window.adsbygoogle = window.adsbygoogle || [];
+    window.adBreak = window.adConfig = function (o) { window.adsbygoogle.push(o); };
+    const sc = document.createElement('script');
+    sc.async = true; sc.crossOrigin = 'anonymous';
+    sc.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${AD_NETWORK.client}`;
+    sc.dataset.adFrequencyHint = '30s';
+    if (/^(127\.|localhost)/.test(location.hostname)) sc.dataset.adbreakTest = 'on';
+    sc.onload = () => { window.adConfig({ preloadAdBreaks: 'on', sound: 'on', onReady: () => res(true) }); setTimeout(() => res(true), 3000); };
+    sc.onerror = () => res(false);
+    document.head.appendChild(sc);
+  });
+  return netReady;
+}
+loadNetwork();
+// resolves 'viewed' | 'dismissed' | 'none' (no ad available: blocked, capped, not filled…)
+function networkAd() {
+  return new Promise(async (res) => {
+    if (!(await loadNetwork()) || typeof window.adBreak !== 'function') return res('none');
+    let out = null; const end = (v) => { if (!out) { out = v; res(v); } };
+    window.adBreak({ type: 'reward', name: 'octets',
+      beforeReward: (showAdFn) => showAdFn(), adViewed: () => end('viewed'), adDismissed: () => end('dismissed'),
+      adBreakDone: () => end('none') });
+    // adBreakDone always comes last, even when no ad was shown
+  });
+}
 
 const HOUSE = [
   { name: 'aquarium.ascii', tag: 'Jeu', url: 'https://aquarium-ascii.netlify.app', line: 'Élève des poissons faits de code.', sub: 'Gratuit, dans ton navigateur.',
@@ -43,6 +76,22 @@ export function bindAdBanner(root, refresh) {
 export async function watchAd(after) {
   let start;
   try { start = await api('ad/start', {}); } catch (e) { return toast(e.message, true); }
+  if (AD_NETWORK.client) {
+    const t0 = Date.now(), r = await networkAd();
+    if (r === 'viewed') return claimReward(start, after, t0);
+    if (r === 'dismissed') { toast('Pub fermée avant la fin : pas d’Octets cette fois.', true); return after?.(); }
+    // 'none': no ad from the network, the house ad takes over
+  }
+  houseAd(start, after);
+}
+async function claimReward(start, after, t0) {
+  const wait = S.config.ads.minSeconds * 1000 - (Date.now() - t0); if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  for (let k = 0; k < 2; k++) {
+    try { const r = await api('ad/claim', { ad: start.ad }); setMe(r.me); sfx.coin(); toast(`+${r.amount} Octets ! ${r.me.ads.step === 0 ? 'Un booster offert de plus.' : ''}`); return after?.(); }
+    catch (e) { if (k === 0 && /pas finie/.test(e.message)) { await new Promise((r) => setTimeout(r, 1500)); continue; } toast(e.message, true); return after?.(); }
+  }
+}
+function houseAd(start, after) {
   const ad = HOUSE[Math.floor(Math.random() * HOUSE.length)], secs = S.config.ads.seconds, reward = S.me.ads.next;
   const ov = document.createElement('div'); ov.className = 'adplayer';
   ov.innerHTML = `<div class="ad-box">

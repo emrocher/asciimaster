@@ -40,7 +40,10 @@ export const FREE_PACK = { std: 34, c: 9, man: 9, unix: 9, p42: 9, algo: 9, conc
 export const DAILY = [3, 3, 4, 4, 5, 5, 8];
 // rewarded ads: watch `seconds`, get the next reward of the cycle (3 + 3 + 4 = one Standard booster).
 // perDay caps the ads per day (Paris time), cooldown = seconds between two ads.
-export const ADS = { seconds: 15, rewards: [3, 3, 4], perDay: 9, cooldown: 20 };
+export const ADS = { seconds: 15, minSeconds: 5, rewards: [3, 3, 4], perDay: 9, cooldown: 20 };
+// real rewarded ads: Google AdSense "H5 Games Ads" (Ad Placement API). Put the publisher id here (ca-pub-…) once the
+// AdSense account is approved; empty = only the house ads. Network ads can be shorter than 15 s, hence minSeconds.
+export const AD_NETWORK = { client: '' };
 export const XP = { booster: 10, newCard: 4, daily: 5 };
 export const levelOf = (xp) => Math.floor(Math.sqrt((+xp || 0) / 40)) + 1;
 export const xpFor = (lvl) => 40 * (lvl - 1) ** 2;
