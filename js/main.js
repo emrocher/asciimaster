@@ -76,13 +76,14 @@ function renderTop() {
   $('#oct-n').textContent = fmt(me.octets);
   $('#lvl').innerHTML = `<i style="--p:${p}%"><span>${lv}</span></i><b>Niveau ${lv}</b>`;
   const dot = $('#nav [data-v="defis"] .dot'); if (dot) dot.classList.toggle('hidden', !me.daily.ready);
+  const so = me.social || {}, pd = $('#nav [data-v="profil"] .dot'); if (pd) pd.classList.toggle('hidden', !(so.requests + so.trades + so.gifts));
 }
 
 function shell() {
   document.body.innerHTML = `
   <header class="top"><div class="top-in">
     <a class="logo" href="#/accueil"><span class="logo-mark">am</span><span class="word">ascii<b>master</b></span></a>
-    <nav class="nav" id="nav">${NAV.map(([v, l]) => `<a href="#/${v}" data-v="${v}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[v]}</svg><span>${l}</span>${v === 'defis' ? '<i class="dot hidden"></i>' : ''}</a>`).join('')}</nav>
+    <nav class="nav" id="nav">${NAV.map(([v, l]) => `<a href="#/${v}" data-v="${v}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[v]}</svg><span>${l}</span>${v === 'defis' || v === 'profil' ? '<i class="dot hidden"></i>' : ''}</a>`).join('')}</nav>
     <div class="top-right"><span class="lvl" id="lvl"></span><a class="octets" id="oct" href="#/profil" title="Tes Octets">${coin()}<span id="oct-n">0</span></a></div>
   </div></header>
   <main id="view"></main><div class="toast" id="toast"></div>`;
@@ -91,13 +92,29 @@ function shell() {
 }
 
 let current = null;
+// friend requests, trades and gifts arrive while you play: refresh the badges now and then
+let lastMe = Date.now();
+async function pollMe(force) {
+  if (!S.me || (!force && Date.now() - lastMe < 20e3)) return;
+  lastMe = Date.now();
+  try { const { me } = await api('me'); const had = S.me.social || {}; setMe(me);
+    const so = me.social || {};
+    if (so.requests > (had.requests || 0)) toast('Nouvelle demande d’ami·e !');
+    else if (so.trades > (had.trades || 0)) toast('On te propose un échange !');
+    else if (so.gifts > (had.gifts || 0)) toast('Tu as reçu un cadeau ! Va voir dans Échanges.');
+  } catch {}
+}
+setInterval(() => { if (document.visibilityState === 'visible') pollMe(); }, 45e3);
+
 export async function route() {
   if (!S.me) return;
   const [, v = 'accueil', ...rest] = (location.hash || '#/accueil').split('/');
   const view = VIEWS[v] ? v : 'accueil';
-  document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('on', a.dataset.v === view));
+  const navV = { amis: 'profil', joueur: 'profil', echanges: 'profil' }[view] || view;
+  document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('on', a.dataset.v === navV));
   const el = $('#view');
   if (current !== view) { window.scrollTo(0, 0); current = view; }
+  pollMe();
   try { await VIEWS[view](el, rest.map(decodeURIComponent)); }
   catch (e) { el.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
 }

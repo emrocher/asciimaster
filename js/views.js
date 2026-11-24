@@ -7,6 +7,7 @@ import { RARITIES, RARITY, levelOf, xpFor } from '../shared/rules.js';
 import { openBooster, packHTML, MATERIAL } from './opening.js';
 import { soundOn, setSound, sfx } from './sfx.js';
 import { adBanner, bindAdBanner } from './ads.js';
+import { friends, player, trades, socialTabs, showcaseHTML, editShowcase } from './social.js';
 
 const rarRank = (id) => RARITY[CARD[id].r].rank;
 const ownedIds = () => [...S.byCard.keys()].filter((id) => CARD[id]);
@@ -239,7 +240,7 @@ async function profile(el, [tab = 'ledger']) {
   const me = S.me, lv = levelOf(me.xp), p = ((me.xp - xpFor(lv)) / (xpFor(lv + 1) - xpFor(lv))) * 100;
   const st = colStats(), worth = S.copies.reduce((s, c) => s + sellPrice(CARD[c.card]?.r), 0);
   const best = ownedIds().sort((a, b) => rarRank(b) - rarRank(a) || a.localeCompare(b)).slice(0, 6);
-  el.innerHTML = `
+  el.innerHTML = `${socialTabs('profil')}
     <section class="panel">
       <div class="prof-head"><div class="avatar">${esc(me.name.slice(0, 2).toUpperCase())}</div>
         <div style="flex:1;min-width:200px"><h1 style="font-size:28px">${esc(me.name)}</h1><p class="sub">Niveau ${lv} · ${fmt(me.xp)} XP${me.login42 ? ` · 42 : ${esc(me.login42)}` : ''} · depuis le ${new Date(me.created).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
@@ -252,11 +253,15 @@ async function profile(el, [tab = 'ledger']) {
         <div class="stat"><b>${fmt(worth)}</b><small>valeur de revente (Octets)</small></div>
       </div>
     </section>
+    <div class="section-h"><h2>Ta vitrine</h2><button class="btn sm" data-vit>Modifier</button></div>
+    ${showcaseHTML(S.me.showcase.map((id) => S.copies.find((c) => c.id === id)).filter(Boolean).map((c) => [c.id, c.card, c.serial]), true)}
     <div class="section-h"><h2>Tes cartes les plus rares</h2></div>
     ${best.length ? `<div class="strip tilt-zone">${best.map((id) => cardHTML(id, { serial: S.byCard.get(id)[0].serial })).join('')}</div>` : '<div class="panel empty">Pas encore de carte.</div>'}
     <div class="section-h"><h2>Historique</h2><div class="row"><a class="chip ${tab === 'ledger' ? 'on' : ''}" href="#/profil/ledger">Octets</a><a class="chip ${tab === 'openings' ? 'on' : ''}" href="#/profil/openings">Boosters</a></div></div>
     <section class="panel" id="hist"><p class="sub">Chargement…</p></section>`;
   el.querySelector('[data-logout]').onclick = logout;
+  el.querySelector('[data-vit]').onclick = () => editShowcase(() => profile(el, [tab]));
+  el.querySelectorAll('.vitrine .vslot').forEach((s) => (s.onclick = () => editShowcase(() => profile(el, [tab]))));
   const l42 = el.querySelector('[data-link42]'); if (l42) l42.onclick = () => start42('link');
   el.querySelector('[data-sound]').onclick = (e) => { setSound(!soundOn()); e.target.textContent = soundOn() ? 'Son : oui' : 'Son : non'; sfx.tap(); };
   el.querySelectorAll('.strip .card').forEach((c) => (c.onclick = () => detail(c.dataset.card)));
@@ -275,4 +280,4 @@ async function profile(el, [tab = 'ledger']) {
   } catch (e) { $('#hist').innerHTML = `<p class="sub">${esc(e.message)}</p>`; }
 }
 
-export const VIEWS = { accueil: home, collection, boutique: shop, marche: market, defis: challenges, profil: profile };
+export const VIEWS = { accueil: home, collection, boutique: shop, marche: market, defis: challenges, profil: profile, amis: friends, joueur: player, echanges: trades };

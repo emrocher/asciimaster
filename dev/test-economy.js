@@ -105,6 +105,44 @@ await q(`update users set last_free = (now() at time zone 'Europe/Paris')::date 
 r = await call('me', { tok: Cc });
 ok(r.me.gifted && r.me.packs.length === 1, 'after 5 days away: one gift, not five');
 
+console.log('friends, showcase, trades, gifts');
+r = await call('signup', { body: { name: 'zzDana', pass: 'secret4' } }); const D = r.token;
+r = await call('signup', { body: { name: 'zzEve', pass: 'secret5' } }); const E = r.token;
+for (const T of [D, E]) { const m = (await call('me', { tok: T })).me; await call('pack/open', { tok: T, body: { pack: m.packs[0][0] } }); }
+const cardsOf = async (T) => (await call('collection', { tok: T })).copies.map((c) => c[0]);
+let dc = await cardsOf(D), ec = await cardsOf(E);
+ok((await call('trade/propose', { tok: D, body: { to: 'zzeve', give: [dc[0]], want: [ec[0]] } })).status === 403, 'no trade before being friends');
+ok((await call('player/zzeve/cards', { tok: D })).status === 403, 'cannot browse a stranger’s cards');
+ok((await call('friend/add', { tok: D, body: { id: 'zzEve' } })).status === 'sent', 'friend request sent');
+r = await call('me', { tok: E }); ok(r.me.social.requests === 1, 'Eve sees one request');
+ok((await call('friend/add', { tok: E, body: { id: 'zzdana' } })).status === 'friends', 'asking back = accepting');
+ok((await call('friends', { tok: D })).friends.length === 1, 'Dana has one friend');
+ok((await call('player/zzeve/cards', { tok: D })).copies.length === 5, 'friend’s album visible');
+r = await call('showcase', { tok: D, body: { ids: [dc[0], dc[1], ec[0]] } });
+ok(r.showcase.length === 2, 'showcase keeps only my own cards');
+ok((await call('player/zzdana', { tok: E })).player.showcase.length === 2, 'friend sees the showcase');
+r = await call('trade/propose', { tok: D, body: { to: 'zzeve', give: [dc[0]], want: [ec[0], ec[1]], note: 'deal ?' } });
+ok(r.trade > 0, 'trade proposed');
+ok((await call('trade/answer', { tok: D, body: { id: r.trade, accept: true } })).status === 409, 'cannot accept your own proposal');
+const acc = await Promise.all([call('trade/answer', { tok: E, body: { id: r.trade, accept: true } }), call('trade/answer', { tok: E, body: { id: r.trade, accept: true } })]);
+ok(acc.filter((x) => x.status === 'accepted').length === 1, 'double accept: done once');
+dc = await cardsOf(D); ec = await cardsOf(E);
+ok(dc.length === 6 && ec.length === 4, 'cards swapped (1 for 2)');
+r = await call('player/zzdana', { tok: E }); ok(r.player.showcase.length === 1, 'traded card leaves the showcase');
+const t2 = await call('trade/propose', { tok: E, body: { to: 'zzdana', give: [ec[0]], want: [dc[0]] } });
+await call('sell', { tok: E, body: { ids: [ec[0]] } });
+ok((await call('trade/answer', { tok: D, body: { id: t2.trade, accept: true } })).status === 'failed', 'card sold meanwhile: trade fails, nothing moves');
+ok((await cardsOf(D)).length === 6, 'nothing moved');
+const t3 = await call('trade/propose', { tok: E, body: { to: 'zzdana', give: [ec[1]] } });
+ok((await call('trade/answer', { tok: E, body: { id: t3.trade, accept: false } })).status === 'closed', 'proposer can cancel');
+ok((await call('gift', { tok: D, body: { to: 'zzeve', ids: [dc[0], dc[1]] } })).given.length === 2, 'gift of 2 cards');
+ok((await cardsOf(E)).length === 5 && (await cardsOf(D)).length === 4, 'gift moved at once');
+r = await call('me', { tok: E }); ok(r.me.social.gifts === 1, 'Eve is told about the gift');
+await call('trades', { tok: E }); r = await call('me', { tok: E }); ok(r.me.social.gifts === 0, 'seen after opening the exchanges');
+ok((await call('gift', { tok: D, body: { to: 'zzeve', ids: [dc[0]] } })).status === 409, 'cannot give a card twice');
+await call('friend/remove', { tok: E, body: { id: 'zzdana' } });
+ok((await call('gift', { tok: D, body: { to: 'zzeve', ids: [dc[2]] } })).status === 403, 'no gift after unfriending');
+
 console.log('odds (3000 boosters of each kind)');
 await q(`update users set octets = 10000000 where id = 'zzbob'`);
 for (const bo of BOOSTERS.filter((b) => ['std', 'kernel', 'p42'].includes(b.id))) {

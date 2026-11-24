@@ -23,7 +23,9 @@ const low = (s) => String(s || '').trim().toLowerCase();
 // errors raised by the SQL functions, in words
 const ERR = {
   NO_FUNDS: ['Pas assez d’Octets.', 402], NOT_YOURS: ['Une de ces cartes n’est plus dans ton album.', 409],
-  ALREADY: ['Déjà récupéré aujourd’hui. Reviens demain !', 409], NO_PACK: ['Ce booster n’est plus dans ta réserve.', 409], NO_BOOSTER: ['Ce booster n’est plus en vente.', 404],
+  ALREADY: ['Déjà récupéré aujourd’hui. Reviens demain !', 409], NO_PACK: ['Ce booster n’est plus dans ta réserve.', 409],
+  SELF: ['C’est toi !', 400], NO_PLAYER: ['Aucun·e joueur·se avec ce pseudo.', 404], NOT_FRIENDS: ['Vous devez être ami·es.', 403],
+  NO_TRADE: ['Cet échange n’existe plus.', 409], TOO_MANY_TRADES: ['Tu as déjà 20 propositions en attente.', 429], NO_BOOSTER: ['Ce booster n’est plus en vente.', 404],
   NOTHING: ['Aucune carte choisie.', 400], TOO_MANY: ['Trop de cartes d’un coup.', 400], NO_USER: ['Compte introuvable.', 404],
   EMPTY_POOL: ['Ce booster est vide pour l’instant.', 500],
   AD_LIMIT: ['Plus de pubs pour aujourd’hui. Reviens demain !', 429], AD_WAIT: ['Petite pause entre deux pubs, réessaie dans quelques secondes.', 429],
@@ -75,6 +77,10 @@ async function meView(u) {
     octets: +u.octets, xp, level: levelOf(xp), streak,
     daily: { ready: last !== today, next: DAILY[streak % DAILY.length] },
     packs: packs.map((p) => [+p.id, p.booster_id, p.source]), gifted,
+    showcase: (u.showcase || []).map(Number),
+    social: await one(`select (select count(*)::int from friendships where to_id = $1 and not accepted) as requests,
+      (select count(*)::int from trades where to_id = $1 and kind = 'trade' and status = 'pending') as trades,
+      (select count(*)::int from trades where to_id = $1 and kind = 'gift' and not seen) as gifts`, [u.id]),
     stats: st,
     ads: { today: ad.today, left: Math.max(0, ADS.perDay - ad.today), next: ADS.rewards[ad.today % ADS.rewards.length], step: ad.today % ADS.rewards.length,
       wait: ad.last ? Math.max(0, Math.ceil(ad.last + ADS.cooldown - Date.now() / 1000)) : 0 },
@@ -211,6 +217,82 @@ export default async (req) => {
     if (path === 'ad/claim' && M === 'POST') {
       const r = (await q('select ad_claim($1, $2, $3, $4::int[], $5) as r', [me.id, Math.floor(+body.ad) || 0, ADS.seconds, ADS.rewards, ADS.perDay]))[0].r;
       return json({ ...r, me: await meView(await one('select * from users where id = $1', [me.id])) });
+    }
+
+    // ------------------------------------------------ friends, profiles, showcase, trades, gifts
+    if (path === 'players' && M === 'GET') {
+      const term = String(url.searchParams.get('q') || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 20);
+      if (term.length < 2) return json({ players: [] });
+      const rows = await q(`select id, name, login42 from users where (id like $1 or login42 like $1) and id <> $2 order by id limit 10`, [term + '%', me.id]);
+      return json({ players: rows });
+    }
+    if (path === 'friends' && M === 'GET') {
+      const rows = await q(`select f.from_id, f.to_id, f.accepted, u.id, u.name, u.xp, u.v42, u.login42, u.seen_at,
+          (select count(distinct card_id)::int from copies c where c.owner_id = u.id and c.state in ('album', 'auction')) as unique_cards
+        from friendships f join users u on u.id = case when f.from_id = $1 then f.to_id else f.from_id end
+        where f.from_id = $1 or f.to_id = $1 order by u.name`, [me.id]);
+      const pub = (r) => ({ id: r.id, name: r.name, level: levelOf(+r.xp), v42: r.v42, login42: r.login42, cards: r.unique_cards, seen: r.seen_at });
+      return json({ friends: rows.filter((r) => r.accepted).map(pub), incoming: rows.filter((r) => !r.accepted && r.to_id === me.id).map(pub),
+        outgoing: rows.filter((r) => !r.accepted && r.from_id === me.id).map(pub) });
+    }
+    if (path === 'friend/add' && M === 'POST') {
+      const id = String(body.id || '').toLowerCase().trim();
+      return json({ status: (await one('select friend_add($1, $2) as s', [me.id, id])).s });
+    }
+    if (path === 'friend/remove' && M === 'POST') {
+      const id = String(body.id || '').toLowerCase();
+      await q('delete from friendships where (from_id = $1 and to_id = $2) or (from_id = $2 and to_id = $1)', [me.id, id]);
+      return json({ ok: true });
+    }
+    if (path.startsWith('player/') && M === 'GET') {
+      const [, id, sub] = path.split('/');
+      const u = await one('select * from users where id = $1', [String(id).toLowerCase()]);
+      if (!u) return fail('Aucun·e joueur·se avec ce pseudo.', 404);
+      const friend = u.id === me.id || (await one('select are_friends($1, $2) as f', [me.id, u.id])).f;
+      if (sub === 'cards') {
+        if (!friend) return fail('Vous devez être ami·es.', 403);
+        const rows = await q(`select id, card_id, serial from copies where owner_id = $1 and state = 'album' order by id`, [u.id]);
+        return json({ copies: rows.map((r) => [+r.id, r.card_id, r.serial]) });
+      }
+      const rel = await one('select from_id, accepted from friendships where (from_id = $1 and to_id = $2) or (from_id = $2 and to_id = $1)', [me.id, u.id]);
+      const show = await q(`select id, card_id, serial from copies where id = any($1) and owner_id = $2 and state in ('album', 'auction')`, [u.showcase || [], u.id]);
+      const order = (u.showcase || []).map(Number);
+      const cards = await q(`select distinct c.card_id from copies c where c.owner_id = $1 and c.state in ('album', 'auction')`, [u.id]);
+      const st = await one(`select count(*)::int as copies, (select count(*)::int from openings where user_id = $1) as boosters from copies where owner_id = $1 and state in ('album', 'auction')`, [u.id]);
+      return json({ player: { id: u.id, name: u.name, level: levelOf(+u.xp), xp: +u.xp, v42: u.v42, login42: u.login42, bio: u.bio, created: u.created_at, seen: u.seen_at,
+        cards: cards.map((r) => r.card_id), copies: st.copies, boosters: st.boosters,
+        showcase: show.sort((a, b) => order.indexOf(+a.id) - order.indexOf(+b.id)).map((r) => [+r.id, r.card_id, r.serial]),
+        relation: u.id === me.id ? 'me' : rel?.accepted ? 'friends' : rel ? (rel.from_id === me.id ? 'sent' : 'incoming') : 'none' } });
+    }
+    if (path === 'showcase' && M === 'POST') {
+      const ids = [...new Set((Array.isArray(body.ids) ? body.ids : []).map((x) => Math.floor(+x)).filter((x) => x > 0))].slice(0, 6);
+      const ok = await q(`select id from copies where id = any($1) and owner_id = $2 and state in ('album', 'auction')`, [ids, me.id]);
+      const keep = ids.filter((id) => ok.some((r) => +r.id === id));
+      await q('update users set showcase = $2 where id = $1', [me.id, keep]);
+      return json({ showcase: keep });
+    }
+    const idList = (a) => [...new Set((Array.isArray(a) ? a : []).map((x) => Math.floor(+x)).filter((x) => x > 0))];
+    if (path === 'trades' && M === 'GET') {
+      const rows = await q(`select t.*, fu.name as from_name, tu.name as to_name from trades t join users fu on fu.id = t.from_id join users tu on tu.id = t.to_id
+        where t.from_id = $1 or t.to_id = $1 order by (t.status = 'pending') desc, t.id desc limit 60`, [me.id]);
+      await q(`update trades set seen = true where to_id = $1 and kind = 'gift' and not seen`, [me.id]);
+      return json({ trades: rows.map((t) => ({ id: +t.id, kind: t.kind, from: t.from_id, from_name: t.from_name, to: t.to_id, to_name: t.to_name,
+        give: t.give_cards || [], want: t.want_cards || [], status: t.status, note: t.note, at: t.created_at, done: t.done_at, fresh: t.to_id === me.id && !t.seen })) });
+    }
+    if (path === 'trade/propose' && M === 'POST') {
+      const id = (await one('select trade_propose($1, $2, $3::bigint[], $4::bigint[], $5) as id', [me.id, String(body.to || '').toLowerCase(), idList(body.give), idList(body.want), String(body.note || '')])).id;
+      return json({ trade: +id });
+    }
+    if (path === 'trade/answer' && M === 'POST') {
+      const st = (await one('select trade_answer($1, $2, $3) as s', [me.id, Math.floor(+body.id) || 0, !!body.accept])).s;
+      const res = { status: st, me: await meView(await one('select * from users where id = $1', [me.id])) };
+      if (st === 'accepted') res.copies = (await q(`select id, card_id, serial, state from copies where owner_id = $1 and state in ('album', 'auction') order by id`, [me.id])).map((r) => [+r.id, r.card_id, r.serial, r.state]);
+      return json(res);
+    }
+    if (path === 'gift' && M === 'POST') {
+      const ids = idList(body.ids);
+      await one('select gift_cards($1, $2, $3::bigint[], $4) as id', [me.id, String(body.to || '').toLowerCase(), ids, String(body.note || '')]);
+      return json({ given: ids, me: await meView(await one('select * from users where id = $1', [me.id])) });
     }
 
     if (path === 'history' && M === 'GET') {

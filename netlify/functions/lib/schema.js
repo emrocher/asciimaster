@@ -1,6 +1,6 @@
 // The database. Bump SCHEMA_VERSION after any change: statements are re-run on the next server start,
 // so each one must be safe to run again (if not exists / create or replace).
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 export const SCHEMA = [
   // ---------------------------------------------------------------- players
@@ -170,6 +170,103 @@ export const SCHEMA = [
     r := open_booster(p_user, pk.booster_id, p_xp_booster, p_xp_new, true);
     update openings set price = pk.paid where id = (r->>'opening')::bigint;
     return r;
+  end $$`,
+
+  // ---------------------------------------------------------------- friends, showcase, trades and gifts
+  // one row per request; accepted = friends both ways
+  `create table if not exists friendships (
+    from_id text not null references users(id) on delete cascade, to_id text not null references users(id) on delete cascade,
+    accepted boolean not null default false, created_at timestamptz not null default now(),
+    primary key (from_id, to_id), check (from_id <> to_id)
+  )`,
+  `create index if not exists friendships_to on friendships(to_id)`,
+  `alter table users add column if not exists showcase bigint[] not null default '{}'`,
+  // give = copies offered by from_id, want = copies asked from to_id. kind 'gift' is transferred at once.
+  `create table if not exists trades (
+    id bigserial primary key, kind text not null default 'trade', from_id text not null references users(id), to_id text not null references users(id),
+    give bigint[] not null default '{}', want bigint[] not null default '{}', give_cards jsonb, want_cards jsonb,
+    status text not null default 'pending', note text not null default '',
+    created_at timestamptz not null default now(), done_at timestamptz
+  )`,
+  `alter table trades add column if not exists seen boolean not null default false`,
+  `create index if not exists trades_to on trades(to_id, status)`,
+  `create index if not exists trades_from on trades(from_id, status)`,
+  `create or replace function are_friends(a text, b text) returns boolean language sql stable as $$
+    select exists (select 1 from friendships where accepted and ((from_id = a and to_id = b) or (from_id = b and to_id = a))) $$`,
+  // asking someone who already asked you = accepting
+  `create or replace function friend_add(p_me text, p_other text) returns text
+  language plpgsql as $$
+  begin
+    if p_me = p_other then raise exception 'SELF'; end if;
+    if not exists (select 1 from users where id = p_other) then raise exception 'NO_PLAYER'; end if;
+    if are_friends(p_me, p_other) then return 'friends'; end if;
+    update friendships set accepted = true where from_id = p_other and to_id = p_me;
+    if found then return 'friends'; end if;
+    insert into friendships (from_id, to_id) values (p_me, p_other) on conflict do nothing;
+    return 'sent';
+  end $$`,
+  // the cards described for the history, even after they change hands
+  `create or replace function describe_copies(p_ids bigint[]) returns jsonb language sql stable as $$
+    select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'card', c.card_id, 'serial', c.serial) order by c.id), '[]'::jsonb) from copies c where c.id = any(p_ids) $$`,
+  // all the copies must belong to p_owner and sit in the album; they are locked until the end of the transaction
+  `create or replace function lock_copies(p_owner text, p_ids bigint[]) returns void
+  language plpgsql as $$
+  declare n int;
+  begin
+    if coalesce(array_length(p_ids, 1), 0) = 0 then return; end if;
+    select count(*) into n from (select 1 from copies where id = any(p_ids) and owner_id = p_owner and state = 'album' for update) x;
+    if n <> (select count(distinct x) from unnest(p_ids) x) then raise exception 'NOT_YOURS'; end if;
+  end $$`,
+  `create or replace function trade_propose(p_me text, p_to text, p_give bigint[], p_want bigint[], p_note text) returns bigint
+  language plpgsql as $$
+  declare tid bigint;
+  begin
+    if not are_friends(p_me, p_to) then raise exception 'NOT_FRIENDS'; end if;
+    if coalesce(array_length(p_give, 1), 0) + coalesce(array_length(p_want, 1), 0) = 0 then raise exception 'NOTHING'; end if;
+    if coalesce(array_length(p_give, 1), 0) > 12 or coalesce(array_length(p_want, 1), 0) > 12 then raise exception 'TOO_MANY'; end if;
+    if (select count(*) from trades where from_id = p_me and status = 'pending') >= 20 then raise exception 'TOO_MANY_TRADES'; end if;
+    perform lock_copies(p_me, p_give);
+    perform lock_copies(p_to, p_want);
+    insert into trades (from_id, to_id, give, want, give_cards, want_cards, note)
+      values (p_me, p_to, p_give, p_want, describe_copies(p_give), describe_copies(p_want), left(coalesce(p_note, ''), 140)) returning id into tid;
+    return tid;
+  end $$`,
+  // accepting checks everything again: the cards may have been sold or traded meanwhile
+  `create or replace function trade_answer(p_me text, p_trade bigint, p_accept boolean) returns text
+  language plpgsql as $$
+  declare t trades%rowtype;
+  begin
+    select * into t from trades where id = p_trade for update;
+    if not found or t.status <> 'pending' then raise exception 'NO_TRADE'; end if;
+    if t.to_id <> p_me and not (t.from_id = p_me and not p_accept) then raise exception 'NO_TRADE'; end if;
+    if not p_accept then
+      update trades set status = case when t.from_id = p_me then 'cancelled' else 'declined' end, done_at = now() where id = p_trade;
+      return 'closed';
+    end if;
+    begin
+      perform lock_copies(t.from_id, t.give);
+      perform lock_copies(t.to_id, t.want);
+    exception when others then
+      update trades set status = 'failed', done_at = now() where id = p_trade;
+      return 'failed';
+    end;
+    update copies set owner_id = t.to_id, source = 'trade:' || p_trade where id = any(t.give);
+    update copies set owner_id = t.from_id, source = 'trade:' || p_trade where id = any(t.want);
+    update trades set status = 'accepted', done_at = now() where id = p_trade;
+    return 'accepted';
+  end $$`,
+  `create or replace function gift_cards(p_me text, p_to text, p_ids bigint[], p_note text) returns bigint
+  language plpgsql as $$
+  declare tid bigint;
+  begin
+    if not are_friends(p_me, p_to) then raise exception 'NOT_FRIENDS'; end if;
+    if coalesce(array_length(p_ids, 1), 0) = 0 then raise exception 'NOTHING'; end if;
+    if array_length(p_ids, 1) > 12 then raise exception 'TOO_MANY'; end if;
+    perform lock_copies(p_me, p_ids);
+    insert into trades (kind, from_id, to_id, give, give_cards, want_cards, status, note, done_at)
+      values ('gift', p_me, p_to, p_ids, describe_copies(p_ids), '[]'::jsonb, 'accepted', left(coalesce(p_note, ''), 140), now()) returning id into tid;
+    update copies set owner_id = p_to, source = 'gift:' || tid where id = any(p_ids);
+    return tid;
   end $$`,
 
   // sell cards back to the bank. All of them must be yours and in the album, or nothing happens.
