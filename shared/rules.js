@@ -33,6 +33,9 @@ export const BOOSTERS = [
 ];
 
 export const START_OCTETS = 10;
+// free booster of the day: one per calendar day (Paris) if you come by; missed days are lost, nothing piles up.
+// Which booster it is gets drawn on the server with these weights.
+export const FREE_PACK = { std: 34, c: 9, man: 9, unix: 9, p42: 9, algo: 9, concept: 9, kernel: 3 };
 // daily reward by day of the streak (day 8 starts again at the beginning)
 export const DAILY = [3, 3, 4, 4, 5, 5, 8];
 // rewarded ads: watch `seconds`, get the next reward of the cycle (3 + 3 + 4 = one Standard booster).

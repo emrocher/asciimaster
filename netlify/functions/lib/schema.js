@@ -1,6 +1,6 @@
 // The database. Bump SCHEMA_VERSION after any change: statements are re-run on the next server start,
 // so each one must be safe to run again (if not exists / create or replace).
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 4;
 
 export const SCHEMA = [
   // ---------------------------------------------------------------- players
@@ -102,7 +102,9 @@ export const SCHEMA = [
     return last;
   end $$`,
 
-  `create or replace function open_booster(p_user text, p_booster text, p_xp_booster int, p_xp_new int) returns json
+  `alter table users add column if not exists last_free date`,
+  `drop function if exists open_booster(text, text, int, int)`,
+  `create or replace function open_booster(p_user text, p_booster text, p_xp_booster int, p_xp_new int, p_free boolean default false) returns json
   language plpgsql as $$
   declare
     bo boosters%rowtype; bal bigint; i int; rr text; rk int; best int := 0;
@@ -110,7 +112,7 @@ export const SCHEMA = [
   begin
     select * into bo from boosters where id = p_booster and active;
     if not found then raise exception 'NO_BOOSTER'; end if;
-    bal := money(p_user, -bo.price, 'booster', p_booster);
+    if p_free then select octets into bal from users where id = p_user; else bal := money(p_user, -bo.price, 'booster', p_booster); end if;
     for i in 1..bo.size loop
       if i = bo.size and best < bo.min_rank then rr := draw_rarity(bo.odds, bo.min_rank); else rr := draw_rarity(bo.odds, 0); end if;
       select rank into rk from rarities where code = rr;
@@ -126,9 +128,48 @@ export const SCHEMA = [
       if isnew then xp_gain := xp_gain + p_xp_new; end if;
       got := got || jsonb_build_array(jsonb_build_object('id', cid, 'card', c.id, 'serial', ser, 'r', c.rarity, 'new', isnew));
     end loop;
-    insert into openings (user_id, booster_id, price, cards) values (p_user, p_booster, bo.price, got) returning id into oid;
+    insert into openings (user_id, booster_id, price, cards) values (p_user, p_booster, case when p_free then 0 else bo.price end, got) returning id into oid;
     update users set xp = xp + xp_gain where id = p_user;
     return json_build_object('opening', oid, 'balance', bal, 'xp', xp_gain, 'cards', got);
+  end $$`,
+
+  // ---------------------------------------------------------------- unopened boosters (bought to keep, or the gift of the day)
+  `create table if not exists user_packs (
+    id bigserial primary key, user_id text not null references users(id), booster_id text not null references boosters(id),
+    paid int not null default 0, source text not null, created_at timestamptz not null default now()
+  )`,
+  `create index if not exists user_packs_user on user_packs(user_id, id)`,
+  `drop function if exists free_booster(text, text, int, int)`,
+  `create or replace function buy_pack(p_user text, p_booster text) returns json
+  language plpgsql as $$
+  declare bo boosters%rowtype; bal bigint; pid bigint;
+  begin
+    select * into bo from boosters where id = p_booster and active;
+    if not found then raise exception 'NO_BOOSTER'; end if;
+    bal := money(p_user, -bo.price, 'booster', p_booster);
+    insert into user_packs (user_id, booster_id, paid, source) values (p_user, p_booster, bo.price, 'shop') returning id into pid;
+    return json_build_object('pack', pid, 'balance', bal);
+  end $$`,
+  // the gift of the day lands in the stock on the first visit of the day (Paris). Days you skip give nothing.
+  `create or replace function grant_free(p_user text, p_booster text) returns bigint
+  language plpgsql as $$
+  declare today date := (now() at time zone 'Europe/Paris')::date; pid bigint;
+  begin
+    update users set last_free = today where id = p_user and last_free is distinct from today;
+    if not found then return null; end if;
+    insert into user_packs (user_id, booster_id, paid, source) values (p_user, p_booster, 0, 'gift') returning id into pid;
+    return pid;
+  end $$`,
+  // deleting the row first means a pack can only be opened once, even with two clicks at the same time
+  `create or replace function open_pack(p_user text, p_pack bigint, p_xp_booster int, p_xp_new int) returns json
+  language plpgsql as $$
+  declare pk user_packs%rowtype; r json;
+  begin
+    delete from user_packs where id = p_pack and user_id = p_user returning * into pk;
+    if not found then raise exception 'NO_PACK'; end if;
+    r := open_booster(p_user, pk.booster_id, p_xp_booster, p_xp_new, true);
+    update openings set price = pk.paid where id = (r->>'opening')::bigint;
+    return r;
   end $$`,
 
   // sell cards back to the bank. All of them must be yours and in the album, or nothing happens.

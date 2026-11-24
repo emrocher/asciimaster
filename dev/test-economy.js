@@ -84,6 +84,27 @@ ok((await call('ad/start', { tok: B, body: {} })).status === 429, 'daily cap of 
 const adSum = (await q(`select sum(reward)::int as s from ad_views where user_id = 'zzbob'`))[0].s;
 ok(adSum === 30, '9 ads = 30 Octets (3 boosters)');
 
+console.log('booster stock and gift of the day');
+r = await call('signup', { body: { name: 'zzCarl', pass: 'secret3' } }); const Cc = r.token;
+ok(r.me.packs.length === 1 && r.me.packs[0][2] === 'gift', 'a new player finds the gift of the day in the stock');
+r = await call('me', { tok: Cc });
+ok(r.me.packs.length === 1 && !r.me.gifted, 'coming back the same day: no second gift');
+const gid = r.me.packs[0][0];
+const two = await Promise.all([call('pack/open', { tok: Cc, body: { pack: gid } }), call('pack/open', { tok: Cc, body: { pack: gid } })]);
+const won = two.filter((x) => x.status === 200);
+ok(won.length === 1, 'double click: the pack opens only once');
+ok(won[0].cards.length === 5 && won[0].me.octets === 10 && won[0].me.packs.length === 0, 'gift: 5 cards, no Octets spent, stock empty');
+r = await call('buy', { tok: Cc, body: { booster: 'std' } });
+ok(r.balance === 0 && r.me.packs.length === 1 && r.me.packs[0][1] === 'std', 'buy to keep: 10 Octets taken, pack in stock, not opened');
+ok((await call('buy', { tok: Cc, body: { booster: 'std' } })).status === 402, 'cannot buy to keep without Octets');
+r = await call('pack/open', { tok: Cc, body: { pack: r.me.packs[0][0] } });
+ok(r.cards.length === 5, 'kept pack opens later');
+ok((await q(`select price from openings where id = $1`, [r.opening]))[0].price === 10, 'its opening records the price paid');
+ok((await call('pack/open', { tok: A, body: { pack: gid } })).status === 409, 'cannot open someone else’s pack');
+await q(`update users set last_free = (now() at time zone 'Europe/Paris')::date - 5 where id = 'zzcarl'`);
+r = await call('me', { tok: Cc });
+ok(r.me.gifted && r.me.packs.length === 1, 'after 5 days away: one gift, not five');
+
 console.log('odds (3000 boosters of each kind)');
 await q(`update users set octets = 10000000 where id = 'zzbob'`);
 for (const bo of BOOSTERS.filter((b) => ['std', 'kernel', 'p42'].includes(b.id))) {

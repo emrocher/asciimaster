@@ -26,12 +26,12 @@ function ensureFilters() {
 
 // each booster has its own wrapper material
 export const MATERIAL = { std: ['silver', 'Argenté'], c: ['chrome', 'Chrome'], man: ['gold', 'Doré'], unix: ['clear', 'Transparent'], p42: ['holo', 'Holographique'],
-  algo: ['copper', 'Cuivre'], concept: ['pearl', 'Nacré'], kernel: ['obsidian', 'Obsidienne'] };
+  algo: ['copper', 'Cuivre'], gift: ['holo', 'Surprise'], concept: ['pearl', 'Nacré'], kernel: ['obsidian', 'Obsidienne'] };
 export function packHTML(b) {
   ensureFilters();
   const col = b.collection ? COLLECTION[b.collection] : null;
   const hue = col ? col.hue : 255, icon = col ? col.icon : b.id === 'kernel' ? '#!' : 'am';
-  const type = col ? col.name : b.id === 'kernel' ? 'Édition rare' : 'Toutes collections';
+  const type = b.label || (col ? col.name : b.id === 'kernel' ? 'Édition rare' : 'Toutes collections');
   const mat = (MATERIAL[b.id] || ['silver'])[0];
   const rz = ((b.sort || 0) % 2 ? 2.5 : -3) + ((b.sort || 0) % 3) * 0.6;
   return `<div class="pack m-${mat}" data-pack="${esc(b.id)}" style="--h:${hue};--rz:${rz}deg" role="button" aria-label="Booster ${esc(b.name)}">
@@ -45,7 +45,8 @@ const GLOW = { R: '#4ea8ff', E: '#b57bff', L: '#ffc84a', M: '#ff6fb5' };
 const RAY = { E: 'rgba(181,123,255,.16)', L: 'rgba(255,200,74,.2)', M: 'rgba(255,140,220,.2)' };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export function openBooster(bo, after, fromEl) {
+// opts.res: a request already made (the free booster of the day) instead of buying one
+export function openBooster(bo, after, fromEl, opts = {}) {
   const ov = document.createElement('div');
   ov.className = 'opening';
   const glowc = bo.id === 'kernel' ? '#ff5466' : bo.collection ? `hsl(${COLLECTION[bo.collection].hue} 90% 65%)` : '#d4ff3a';
@@ -65,11 +66,11 @@ export function openBooster(bo, after, fromEl) {
     void wrap.offsetWidth; wrap.classList.add('fly'); wrap.style.transform = '';
   }
   const chip = document.querySelector('#oct');
-  if (chip) { const r = chip.getBoundingClientRect(), sp = document.createElement('div'); sp.className = 'spend'; sp.textContent = `−${bo.price}`; sp.style.left = r.left + 14 + 'px'; sp.style.top = r.bottom + 4 + 'px'; document.body.appendChild(sp); setTimeout(() => sp.remove(), 1200); }
+  if (chip && !opts.res) { const r = chip.getBoundingClientRect(), sp = document.createElement('div'); sp.className = 'spend'; sp.textContent = `−${bo.price}`; sp.style.left = r.left + 14 + 'px'; sp.style.top = r.bottom + 4 + 'px'; document.body.appendChild(sp); setTimeout(() => sp.remove(), 1200); }
   sfx.coin();
 
   // the server draws the cards right away; the pack waits to be torn
-  const res = api('open', { booster: bo.id }).then((r) => { addCopies(r.cards); setMe(r.me); return r; });
+  const res = (opts.res || api('open', { booster: bo.id })).then((r) => { addCopies(r.cards); setMe(r.me); return r; });
   res.catch((e) => { close(); toast(e.message, true); });
 
   // tear: drag across the pack (or just tap and it tears by itself)

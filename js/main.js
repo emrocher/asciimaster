@@ -23,8 +23,10 @@ export const sellPrice = (r) => S.config?.rarities.find((x) => x.code === r)?.se
 export function setMe(me) {
   const before = S.me?.octets;
   S.me = me; renderTop();
+  if (me.gifted) giftToast();
   if (before != null && before !== me.octets) { const o = $('#oct'); o?.classList.remove('bump'); void o?.offsetWidth; o?.classList.add('bump'); }
 }
+const giftToast = () => toast('Ton booster du jour est arrivé dans ta réserve !');
 export const fmt = (n) => new Intl.NumberFormat('fr-FR').format(n);
 export const coin = (sm) => `<span class="coin ${sm ? 'sm' : ''}">o</span>`;
 export const ago = (d) => {
@@ -157,6 +159,7 @@ export async function boot(msg) {
     return;
   }
   shell();
+  if (S.me.gifted) setTimeout(giftToast, 700);
   if (!location.hash.startsWith('#/')) history.replaceState(null, '', '#/accueil');
   route();
 }

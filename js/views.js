@@ -29,6 +29,7 @@ async function home(el) {
       </div>
       <a class="btn gold big" href="#/boutique">Ouvrir un booster</a>
     </section>
+    ${stockBox()}
     <div id="adslot" style="margin-top:18px">${adBanner()}</div>
     <div class="cols2">
       <section class="panel daily">${dailyBox()}</section>
@@ -37,6 +38,7 @@ async function home(el) {
     <div class="section-h"><h2>Tes dernières cartes</h2>${recent.length ? '<a href="#/collection">Voir l’album →</a>' : ''}</div>
     ${recent.length ? `<div class="strip tilt-zone">${recent.map((c) => cardHTML(c.card, { serial: c.serial })).join('')}</div>` : '<div class="panel empty">Rien encore. Ton premier booster t’attend dans la boutique.</div>'}`;
   bindDaily(el);
+  bindStock(el, () => { if (el.isConnected) home(el); });
   bindAdBanner(el.querySelector('#adslot'), () => { if (el.querySelector('#adslot')) home(el); });
   el.querySelectorAll('.strip .card').forEach((c) => (c.onclick = () => detail(c.dataset.card)));
   try {
@@ -44,6 +46,30 @@ async function home(el) {
     $('#feed').innerHTML = f.pulls.length ? f.pulls.map((p) => `<li><span class="r-dot rc-${p.r}"></span><span><span>${esc(p.who)}</span> a eu <b>${esc(CARD[p.card]?.name || p.card)}</b> #${p.serial}</span><time>${ago(p.at)}</time></li>`).join('')
       : `<li class="sub">Personne n’a encore tiré d’épique. ${fmt(f.boosters)} booster${f.boosters > 1 ? 's' : ''} ouvert${f.boosters > 1 ? 's' : ''} par ${plural(f.players, 'joueur·se', 'joueur·ses')}.</li>`;
   } catch { $('#feed').innerHTML = '<li class="sub">Impossible de charger les actus.</li>'; }
+}
+
+// unopened boosters: bought to keep, or the gift of the day. Click one to open it.
+const STOCK_SLOTS = 6;
+function stockBox() {
+  const P = S.me.packs || [], B = S.config.boosters;
+  const slots = Math.max(STOCK_SLOTS, Math.ceil(P.length / STOCK_SLOTS) * STOCK_SLOTS);
+  return `<section class="panel stock">
+    <div class="stock-h"><h2>Tes boosters dispo <span class="stock-n ${P.length ? 'on' : ''}">${P.length}</span></h2>
+      <a class="btn sm ghost" href="#/boutique">Boutique →</a></div>
+    <p class="sub">${P.length ? 'Clique sur un booster pour l’ouvrir.' : 'Aucun booster en réserve. Le cadeau du jour arrive à chaque visite, et tu peux en acheter pour plus tard dans la boutique.'}</p>
+    <div class="stock-grid tilt-zone">${Array.from({ length: slots }, (_, i) => {
+      const p = P[i]; if (!p) return '<div class="slot"></div>';
+      const bo = B.find((x) => x.id === p[1]); if (!bo) return '<div class="slot"></div>';
+      return `<div class="slot full" data-stock="${p[0]}">${packHTML(bo)}${p[2] === 'gift' ? '<span class="ribbon">Cadeau</span>' : ''}</div>`;
+    }).join('')}</div></section>`;
+}
+function bindStock(el, after) {
+  el.querySelectorAll('[data-stock]').forEach((s) => (s.onclick = () => {
+    const id = +s.dataset.stock, p = S.me.packs.find((x) => x[0] === id), bo = S.config.boosters.find((x) => x.id === p[1]);
+    S.me.packs = S.me.packs.filter((x) => x[0] !== id);
+    openBooster(bo, after, s.querySelector('.pack'), { res: api('pack/open', { pack: id }) });
+    s.classList.remove('full'); s.innerHTML = '';
+  }));
 }
 
 function dailyBox() {
@@ -169,7 +195,8 @@ async function shop(el) {
       ${packHTML(b)}
       <div class="meta"><b>${esc(b.name)} <span class="mat">${esc((MATERIAL[b.id] || [, ''])[1])}</span></b><small>${esc(boosterDesc(b))}</small></div>
       ${oddsBar(b)}
-      <button class="btn gold" data-buy="${esc(b.id)}" ${S.me.octets < b.price ? 'disabled' : ''}>Acheter · ${b.price} ${coin(1)}</button></div>`).join('')}</div>
+      <div class="buy2"><button class="btn gold" data-buy="${esc(b.id)}" ${S.me.octets < b.price ? 'disabled' : ''}>Ouvrir · ${b.price} ${coin(1)}</button>
+        <button class="btn ghost" data-keep="${esc(b.id)}" ${S.me.octets < b.price ? 'disabled' : ''} title="Acheter et garder dans ta réserve">Garder</button></div></div>`).join('')}</div>
     <div class="shop-note">
       <div class="panel"><h3>Chances par carte · Standard</h3><table class="odds-table">${R.map((r) => `<tr><td><i class="r-dot rc-${r.code}"></i> ${r.name}</td><td>${(B[0].odds[r.code] || 0).toLocaleString('fr-FR')} %</td></tr>`).join('')}</table></div>
       <div class="panel"><h3>Revente rapide</h3><table class="odds-table">${R.map((r) => `<tr><td><i class="r-dot rc-${r.code}"></i> ${r.name}</td><td>${r.sell} o</td></tr>`).join('')}</table></div>
@@ -180,6 +207,15 @@ async function shop(el) {
     const bo = B.find((x) => x.id === (b.dataset.buy || b.dataset.pack));
     if (S.me.octets < bo.price) return toast(`Il te faut ${bo.price} Octets. Regarde une pub, récupère ta récompense du jour ou vends des doublons.`, true);
     openBooster(bo, () => shop(el), b.closest('.pack-item')?.querySelector('.pack'));
+  }));
+  el.querySelectorAll('[data-keep]').forEach((b) => (b.onclick = async () => {
+    const bo = B.find((x) => x.id === b.dataset.keep); b.disabled = true;
+    try {
+      const r = await api('buy', { booster: bo.id }); sfx.coin(); setMe(r.me);
+      const pk = b.closest('.pack-item').querySelector('.pack'); pk.classList.add('stashed');
+      toast(`Booster ${bo.name} rangé dans ta réserve (${r.me.packs.length}).`);
+      setTimeout(() => el.isConnected && shop(el), 700);
+    } catch (e) { toast(e.message, true); b.disabled = false; }
   }));
 }
 const boosterDesc = (b) => ({ std: 'Toutes les collections. Au moins une peu commune.', kernel: 'Une rare garantie, et bien plus de chances d’épique, de légendaire et de mythique.' }[b.id]

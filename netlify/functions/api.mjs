@@ -1,8 +1,8 @@
 // asciimaster — the card game server. Accounts, collection, boosters and Octets.
 // The client never says how many Octets it has or which cards it got: it asks, and the database decides.
-import { scryptSync, randomBytes, timingSafeEqual, createHmac } from 'node:crypto';
+import { scryptSync, randomBytes, timingSafeEqual, createHmac, randomInt } from 'node:crypto';
 import { q, one } from './lib/db.js';
-import { START_OCTETS, DAILY, XP, ADS, levelOf } from '../../shared/rules.js';
+import { START_OCTETS, DAILY, XP, ADS, levelOf, FREE_PACK } from '../../shared/rules.js';
 
 export const config = { path: '/api/*' };
 
@@ -23,7 +23,7 @@ const low = (s) => String(s || '').trim().toLowerCase();
 // errors raised by the SQL functions, in words
 const ERR = {
   NO_FUNDS: ['Pas assez d’Octets.', 402], NOT_YOURS: ['Une de ces cartes n’est plus dans ton album.', 409],
-  ALREADY: ['Déjà récupéré aujourd’hui. Reviens demain !', 409], NO_BOOSTER: ['Ce booster n’est plus en vente.', 404],
+  ALREADY: ['Déjà récupéré aujourd’hui. Reviens demain !', 409], NO_PACK: ['Ce booster n’est plus dans ta réserve.', 409], NO_BOOSTER: ['Ce booster n’est plus en vente.', 404],
   NOTHING: ['Aucune carte choisie.', 400], TOO_MANY: ['Trop de cartes d’un coup.', 400], NO_USER: ['Compte introuvable.', 404],
   EMPTY_POOL: ['Ce booster est vide pour l’instant.', 500],
   AD_LIMIT: ['Plus de pubs pour aujourd’hui. Reviens demain !', 429], AD_WAIT: ['Petite pause entre deux pubs, réessaie dans quelques secondes.', 429],
@@ -50,7 +50,18 @@ const todayParis = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Pa
 const isoDay = (d) => (d instanceof Date ? d.toISOString().slice(0, 10) : String(d || '').slice(0, 10));
 
 // what the player sees about themself
+// which booster the gift of the day is (server side, crypto random)
+function drawFree() {
+  const ent = Object.entries(FREE_PACK), tot = ent.reduce((a, [, w]) => a + w, 0);
+  let x = randomInt(0, tot * 100) / 100;
+  for (const [id, w] of ent) if ((x -= w) < 0) return id;
+  return ent[0][0];
+}
+
 async function meView(u) {
+  const today0 = todayParis();
+  const gifted = (u.last_free ? isoDay(u.last_free) : null) !== today0 ? !!(await one('select grant_free($1, $2) as id', [u.id, drawFree()])).id : false;
+  const packs = await q('select id, booster_id, source from user_packs where user_id = $1 order by id', [u.id]);
   const st = await one(`select count(*)::int as copies, count(distinct card_id)::int as unique_cards,
       count(*) filter (where state = 'auction')::int as on_market
     from copies where owner_id = $1 and state in ('album', 'auction')`, [u.id]);
@@ -63,6 +74,7 @@ async function meView(u) {
     id: u.id, name: u.name, login42: u.login42, v42: u.v42, bio: u.bio, created: u.created_at,
     octets: +u.octets, xp, level: levelOf(xp), streak,
     daily: { ready: last !== today, next: DAILY[streak % DAILY.length] },
+    packs: packs.map((p) => [+p.id, p.booster_id, p.source]), gifted,
     stats: st,
     ads: { today: ad.today, left: Math.max(0, ADS.perDay - ad.today), next: ADS.rewards[ad.today % ADS.rewards.length], step: ad.today % ADS.rewards.length,
       wait: ad.last ? Math.max(0, Math.ceil(ad.last + ADS.cooldown - Date.now() / 1000)) : 0 },
@@ -170,6 +182,16 @@ export default async (req) => {
     if (path === 'open' && M === 'POST') {
       const res = await q('select open_booster($1, $2, $3, $4) as r', [me.id, String(body.booster || ''), XP.booster, XP.newCard]);
       const r = res[0].r;
+      const u = await one('select * from users where id = $1', [me.id]);
+      return json({ ...r, me: await meView(u) });
+    }
+
+    if (path === 'buy' && M === 'POST') {
+      const r = (await q('select buy_pack($1, $2) as r', [me.id, String(body.booster || '')]))[0].r;
+      return json({ ...r, me: await meView(await one('select * from users where id = $1', [me.id])) });
+    }
+    if (path === 'pack/open' && M === 'POST') {
+      const r = (await q('select open_pack($1, $2, $3, $4) as r', [me.id, Math.floor(+body.pack) || 0, XP.booster, XP.newCard]))[0].r;
       const u = await one('select * from users where id = $1', [me.id]);
       return json({ ...r, me: await meView(u) });
     }
