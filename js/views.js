@@ -6,8 +6,7 @@ import { CARD, CARDS, COLLECTIONS, COLLECTION } from '../shared/catalog.js';
 import { RARITIES, RARITY, levelOf, xpFor } from '../shared/rules.js';
 import { openBooster, packHTML, MATERIAL } from './opening.js';
 import { soundOn, setSound, sfx } from './sfx.js';
-import { adBanner, bindAdBanner } from './ads.js';
-import { friends, player, trades, socialTabs, showcaseHTML, editShowcase } from './social.js';
+import { friends, player, trades, admin, socialTabs, showcaseHTML, editShowcase } from './social.js';
 
 const rarRank = (id) => RARITY[CARD[id].r].rank;
 const ownedIds = () => [...S.byCard.keys()].filter((id) => CARD[id]);
@@ -31,7 +30,6 @@ async function home(el) {
       <a class="btn gold big" href="#/boutique">Ouvrir un booster</a>
     </section>
     ${stockBox()}
-    <div id="adslot" style="margin-top:18px">${adBanner()}</div>
     <div class="cols2">
       <section class="panel daily">${dailyBox()}</section>
       <section class="panel"><h3 style="font-size:19px">Les dernières grosses sorties</h3><ul class="feed" id="feed"><li class="sub">Chargement…</li></ul></section>
@@ -40,7 +38,6 @@ async function home(el) {
     ${recent.length ? `<div class="strip tilt-zone">${recent.map((c) => cardHTML(c.card, { serial: c.serial })).join('')}</div>` : '<div class="panel empty">Rien encore. Ton premier booster t’attend dans la boutique.</div>'}`;
   bindDaily(el);
   bindStock(el, () => { if (el.isConnected) home(el); });
-  bindAdBanner(el.querySelector('#adslot'), () => { if (el.querySelector('#adslot')) home(el); });
   el.querySelectorAll('.strip .card').forEach((c) => (c.onclick = () => detail(c.dataset.card)));
   try {
     const f = await api('feed');
@@ -191,7 +188,6 @@ async function shop(el) {
   const oddsBar = (b) => { const t = Object.values(b.odds).reduce((a, x) => a + x, 0); return `<div class="odds" title="Chances par carte">${R.map((r) => `<i class="rc-${r.code}" style="width:${(b.odds[r.code] || 0) / t * 100}%;background:var(--rc)"></i>`).join('')}</div>`; };
   el.innerHTML = `
     <div class="section-h" style="margin-top:6px"><div><h2 style="font-size:28px">Boutique</h2><p class="sub">Chaque booster contient ${B[0].size} cartes tirées au hasard par le serveur. Les doublons sont possibles.</p></div></div>
-    <div id="adslot" style="margin-bottom:22px">${adBanner()}</div>
     <div class="packs tilt-zone">${B.map((b) => `<div class="pack-item">
       ${packHTML(b)}
       <div class="meta"><b>${esc(b.name)} <span class="mat">${esc((MATERIAL[b.id] || [, ''])[1])}</span></b><small>${esc(boosterDesc(b))}</small></div>
@@ -201,12 +197,11 @@ async function shop(el) {
     <div class="shop-note">
       <div class="panel"><h3>Chances par carte · Standard</h3><table class="odds-table">${R.map((r) => `<tr><td><i class="r-dot rc-${r.code}"></i> ${r.name}</td><td>${(B[0].odds[r.code] || 0).toLocaleString('fr-FR')} %</td></tr>`).join('')}</table></div>
       <div class="panel"><h3>Revente rapide</h3><table class="odds-table">${R.map((r) => `<tr><td><i class="r-dot rc-${r.code}"></i> ${r.name}</td><td>${r.sell} o</td></tr>`).join('')}</table></div>
-      <div class="panel"><h3>Gagner des Octets</h3><p class="sub" style="line-height:1.6">Les pubs (${S.config.ads.perDay} par jour, ${S.config.ads.rewards.length} pubs = 1 booster), la récompense du jour (jusqu’à +${Math.max(...S.config.daily)}), la revente de tes doublons dans l’album. Bientôt : quiz, missions, succès et le marché entre joueur·ses.</p></div>
+      <div class="panel"><h3>Gagner des Octets</h3><p class="sub" style="line-height:1.6">Le booster offert chaque jour, la récompense du jour (jusqu’à +${Math.max(...S.config.daily)}), la revente de tes doublons dans l’album. Bientôt : quiz, missions, succès et le marché entre joueur·ses.</p></div>
     </div>`;
-  bindAdBanner(el.querySelector('#adslot'), () => shop(el));
   el.querySelectorAll('[data-buy], .pack[data-pack]').forEach((b) => (b.onclick = () => {
     const bo = B.find((x) => x.id === (b.dataset.buy || b.dataset.pack));
-    if (S.me.octets < bo.price) return toast(`Il te faut ${bo.price} Octets. Regarde une pub, récupère ta récompense du jour ou vends des doublons.`, true);
+    if (S.me.octets < bo.price) return toast(`Il te faut ${bo.price} Octets. Ouvre ton booster du jour, récupère ta récompense ou vends des doublons.`, true);
     openBooster(bo, () => shop(el), b.closest('.pack-item')?.querySelector('.pack'));
   }));
   el.querySelectorAll('[data-keep]').forEach((b) => (b.onclick = async () => {
@@ -280,4 +275,4 @@ async function profile(el, [tab = 'ledger']) {
   } catch (e) { $('#hist').innerHTML = `<p class="sub">${esc(e.message)}</p>`; }
 }
 
-export const VIEWS = { accueil: home, collection, boutique: shop, marche: market, defis: challenges, profil: profile, amis: friends, joueur: player, echanges: trades };
+export const VIEWS = { accueil: home, collection, boutique: shop, marche: market, defis: challenges, profil: profile, amis: friends, joueur: player, echanges: trades, admin };

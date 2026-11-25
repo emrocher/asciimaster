@@ -15,7 +15,8 @@ const tabs = (on) => {
   const badge = (n) => (n ? `<span class="badge">${n}</span>` : '');
   return `<div class="row soc-tabs"><a class="chip ${on === 'profil' ? 'on' : ''}" href="#/profil">Mon profil</a>
     <a class="chip ${on === 'amis' ? 'on' : ''}" href="#/amis">Ami·es ${badge(so.requests)}</a>
-    <a class="chip ${on === 'echanges' ? 'on' : ''}" href="#/echanges">Échanges ${badge(so.trades + so.gifts)}</a></div>`;
+    <a class="chip ${on === 'echanges' ? 'on' : ''}" href="#/echanges">Échanges ${badge(so.trades + so.gifts)}</a>
+    ${S.me.admin ? `<a class="chip ${on === 'admin' ? 'on' : ''}" href="#/admin">Admin</a>` : ''}</div>`;
 };
 export { tabs as socialTabs };
 const refreshMe = async () => { try { setMe((await api('me')).me); } catch {} };
@@ -200,4 +201,37 @@ export async function trades(el) {
       trades(el);
     } catch (e) { toast(e.message, true); b.disabled = false; }
   }));
+}
+
+// ---------------------------------------------------------------- admin: every account
+export async function admin(el) {
+  if (!S.me.admin) { location.hash = '#/profil'; return; }
+  el.innerHTML = `${tabs('admin')}<p class="sub">Chargement…</p>`;
+  const { users: U, totals } = await api('admin/users');
+  const day = (d) => new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: '2-digit' }) + ' ' + new Date(d).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  const now = Date.now(), active = (h) => U.filter((u) => now - new Date(u.seen_at) < h * 3600e3).length;
+  let term = '', sortBy = 'created_at';
+  const draw = () => {
+    const t = term.toLowerCase();
+    const list = U.filter((u) => !t || u.id.includes(t) || (u.login42 || '').includes(t))
+      .sort((a, b) => (sortBy === 'created_at' || sortBy === 'seen_at' ? new Date(b[sortBy]) - new Date(a[sortBy]) : b[sortBy] - a[sortBy]));
+    el.querySelector('#adm').innerHTML = `<table class="adm-t"><thead><tr><th>Pseudo</th><th>42</th><th data-s="created_at">Inscription</th><th data-s="seen_at">Dernière visite</th>
+      <th data-s="xp">Niv.</th><th data-s="octets">Octets</th><th data-s="uniq">Cartes</th><th data-s="boosters">Boosters</th><th data-s="friends">Ami·es</th></tr></thead>
+      <tbody>${list.map((u) => `<tr><td><a href="#/joueur/${esc(u.id)}"><b>${esc(u.name)}</b></a>${u.is_admin ? ' <span class="gift-tag">admin</span>' : ''}${online(u.seen_at) ? ' <i class="on-dot"></i>' : ''}</td>
+        <td>${u.login42 ? esc(u.login42) : '<span class="sub">—</span>'}</td><td>${day(u.created_at)}</td><td>${ago(u.seen_at)}</td>
+        <td>${u.level}</td><td>${fmt(u.octets)}</td><td>${u.uniq}/${CARDS.length} <small class="sub">(${u.copies})</small></td><td>${u.boosters}</td><td>${u.friends}</td></tr>`).join('')}</tbody></table>
+      ${list.length ? '' : '<p class="sub" style="padding:12px">Aucun compte.</p>'}`;
+    el.querySelectorAll('[data-s]').forEach((th) => { th.classList.toggle('on', th.dataset.s === sortBy); th.onclick = () => { sortBy = th.dataset.s; draw(); }; });
+  };
+  el.innerHTML = `${tabs('admin')}
+    <div class="stats">
+      <div class="stat"><b>${U.length}</b><small>comptes</small></div>
+      <div class="stat"><b>${U.filter((u) => u.login42).length}</b><small>connectés avec 42</small></div>
+      <div class="stat"><b>${active(24)}</b><small>actifs ces 24 h</small></div>
+      <div class="stat"><b>${fmt(totals.boosters)}</b><small>boosters ouverts</small></div>
+    </div>
+    <div class="section-h"><h2>Tous les comptes</h2><input class="input" placeholder="Chercher un pseudo ou un login 42" data-q style="min-width:240px"></div>
+    <section class="panel adm-wrap" id="adm"></section>`;
+  el.querySelector('[data-q]').oninput = (e) => { term = e.target.value; draw(); };
+  draw();
 }

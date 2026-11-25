@@ -5,7 +5,6 @@ import { cardHTML, backHTML, esc } from './card.js';
 import { COLLECTION } from '../shared/catalog.js';
 import { RARITY } from '../shared/rules.js';
 import { sfx } from './sfx.js';
-import { adBanner, bindAdBanner } from './ads.js';
 
 // SVG filters shared by every pack: crinkled foil reflections and the little bumps of a puffy bag.
 // Attached to <html> so it survives the pages rewriting <body>.
@@ -173,10 +172,7 @@ export function openBooster(bo, after, fromEl, opts = {}) {
       <div class="row">
         <button class="btn gold big" data-again ${again ? '' : 'disabled'}>Encore un · ${bo.price} ${coin(1)}</button>
         <button class="btn big" data-album>Voir mon album</button>
-        <button class="btn big ghost" data-done>Fermer</button></div>
-      ${again ? '' : `<div id="adslot" style="max-width:640px;margin:22px auto 0;text-align:left">${adBanner()}</div>`}</div>`;
-    const slot = ov.querySelector('#adslot');
-    if (slot) { const refresh = () => { slot.innerHTML = adBanner(); bindAdBanner(slot, refresh); const a = ov.querySelector('[data-again]'); if (a) a.disabled = S.me.octets < bo.price; }; bindAdBanner(slot, refresh); }
+        <button class="btn big ghost" data-done>Fermer</button></div></div>`;
     ov.querySelector('[data-done]').onclick = close;
     ov.querySelector('[data-album]').onclick = () => { close(); go('#/collection'); };
     ov.querySelector('[data-again]').onclick = () => { ov.remove(); document.body.style.overflow = ''; openBooster(bo, after); };

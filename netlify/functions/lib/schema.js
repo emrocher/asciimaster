@@ -1,6 +1,6 @@
 // The database. Bump SCHEMA_VERSION after any change: statements are re-run on the next server start,
 // so each one must be safe to run again (if not exists / create or replace).
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 export const SCHEMA = [
   // ---------------------------------------------------------------- players
@@ -181,6 +181,9 @@ export const SCHEMA = [
   )`,
   `create index if not exists friendships_to on friendships(to_id)`,
   `alter table users add column if not exists showcase bigint[] not null default '{}'`,
+  // admins see every account (page Admin). The owner of the site is admin from the start.
+  `alter table users add column if not exists is_admin boolean not null default false`,
+  `update users set is_admin = true where id = 'emrocher'`,
   // give = copies offered by from_id, want = copies asked from to_id. kind 'gift' is transferred at once.
   `create table if not exists trades (
     id bigserial primary key, kind text not null default 'trade', from_id text not null references users(id), to_id text not null references users(id),

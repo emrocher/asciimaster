@@ -2,7 +2,7 @@
 // The client never says how many Octets it has or which cards it got: it asks, and the database decides.
 import { scryptSync, randomBytes, timingSafeEqual, createHmac, randomInt } from 'node:crypto';
 import { q, one } from './lib/db.js';
-import { START_OCTETS, DAILY, XP, ADS, levelOf, FREE_PACK } from '../../shared/rules.js';
+import { START_OCTETS, DAILY, XP, levelOf, FREE_PACK } from '../../shared/rules.js';
 
 export const config = { path: '/api/*' };
 
@@ -67,14 +67,12 @@ async function meView(u) {
   const st = await one(`select count(*)::int as copies, count(distinct card_id)::int as unique_cards,
       count(*) filter (where state = 'auction')::int as on_market
     from copies where owner_id = $1 and state in ('album', 'auction')`, [u.id]);
-  const ad = await one(`select count(*) filter (where day = (now() at time zone 'Europe/Paris')::date and claimed_at is not null)::int as today,
-      extract(epoch from max(claimed_at))::float8 as last from ad_views where user_id = $1`, [u.id]);
   const xp = +u.xp, last = u.last_daily ? isoDay(u.last_daily) : null, today = todayParis();
   const yesterday = new Date(Date.parse(today) - 864e5).toISOString().slice(0, 10);
   const streak = last === today || last === yesterday ? u.streak : 0;
   return {
     id: u.id, name: u.name, login42: u.login42, v42: u.v42, bio: u.bio, created: u.created_at,
-    octets: +u.octets, xp, level: levelOf(xp), streak,
+    octets: +u.octets, xp, level: levelOf(xp), streak, admin: !!u.is_admin,
     daily: { ready: last !== today, next: DAILY[streak % DAILY.length] },
     packs: packs.map((p) => [+p.id, p.booster_id, p.source]), gifted,
     showcase: (u.showcase || []).map(Number),
@@ -82,8 +80,6 @@ async function meView(u) {
       (select count(*)::int from trades where to_id = $1 and kind = 'trade' and status = 'pending') as trades,
       (select count(*)::int from trades where to_id = $1 and kind = 'gift' and not seen) as gifts`, [u.id]),
     stats: st,
-    ads: { today: ad.today, left: Math.max(0, ADS.perDay - ad.today), next: ADS.rewards[ad.today % ADS.rewards.length], step: ad.today % ADS.rewards.length,
-      wait: ad.last ? Math.max(0, Math.ceil(ad.last + ADS.cooldown - Date.now() / 1000)) : 0 },
   };
 }
 async function createUser({ id, name, pass, login42 = null, v42 = false }) {
@@ -109,7 +105,7 @@ export default async (req) => {
         q('select code, rank, name, sell from rarities order by rank'),
         q('select id, name, price, size, collection, odds, min_rank, sort from boosters where active order by sort'),
       ]);
-      return json({ oauth42: ft42On(), start: START_OCTETS, daily: DAILY, ads: ADS, rarities, boosters });
+      return json({ oauth42: ft42On(), start: START_OCTETS, daily: DAILY, rarities, boosters });
     }
     // the latest big pulls, for the home page news
     if (path === 'feed' && M === 'GET') {
@@ -213,11 +209,6 @@ export default async (req) => {
       return json({ ...r, me: await meView(await one('select * from users where id = $1', [me.id])) });
     }
 
-    if (path === 'ad/start' && M === 'POST') return json((await q('select ad_start($1, $2, $3) as r', [me.id, ADS.perDay, ADS.cooldown]))[0].r);
-    if (path === 'ad/claim' && M === 'POST') {
-      const r = (await q('select ad_claim($1, $2, $3, $4::int[], $5) as r', [me.id, Math.floor(+body.ad) || 0, ADS.minSeconds, ADS.rewards, ADS.perDay]))[0].r;
-      return json({ ...r, me: await meView(await one('select * from users where id = $1', [me.id])) });
-    }
 
     // ------------------------------------------------ friends, profiles, showcase, trades, gifts
     if (path === 'players' && M === 'GET') {
@@ -293,6 +284,20 @@ export default async (req) => {
       const ids = idList(body.ids);
       await one('select gift_cards($1, $2, $3::bigint[], $4) as id', [me.id, String(body.to || '').toLowerCase(), ids, String(body.note || '')]);
       return json({ given: ids, me: await meView(await one('select * from users where id = $1', [me.id])) });
+    }
+
+    // ------------------------------------------------ admin: every account of the site
+    if (path === 'admin/users' && M === 'GET') {
+      if (!me.is_admin) return fail('Réservé aux admins.', 403);
+      const rows = await q(`select u.id, u.name, u.login42, u.v42, u.octets, u.xp, u.created_at, u.seen_at, u.is_admin, (u.hash is not null) as has_pass,
+          (select count(*)::int from copies c where c.owner_id = u.id and c.state in ('album', 'auction')) as copies,
+          (select count(distinct card_id)::int from copies c where c.owner_id = u.id and c.state in ('album', 'auction')) as uniq,
+          (select count(*)::int from openings o where o.user_id = u.id) as boosters,
+          (select count(*)::int from friendships f where f.accepted and (f.from_id = u.id or f.to_id = u.id)) as friends
+        from users u order by u.created_at desc`);
+      const tot = await one(`select (select count(*)::int from openings) as boosters, (select count(*)::int from copies) as copies,
+          (select count(*)::int from trades where status = 'accepted') as trades`);
+      return json({ users: rows.map((u) => ({ ...u, octets: +u.octets, xp: +u.xp, level: levelOf(+u.xp) })), totals: tot });
     }
 
     if (path === 'history' && M === 'GET') {

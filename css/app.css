@@ -482,47 +482,8 @@ main { max-width: 1180px; margin: 0 auto; padding: 22px 16px 120px; }
 .confirm .row { justify-content: flex-end; margin-top: 20px; }
 
 /* ------------------------------------------------------------------ rewarded ads */
-.adban { display: flex; align-items: center; gap: 16px; padding: 16px 18px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--accent); }
-.adban.off { border-color: var(--line); opacity: .7; }
-.adban-ic { width: 48px; height: 48px; border-radius: 12px; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); font-size: 18px; flex: none; }
-.adban.off .adban-ic { background: var(--line2); color: var(--muted); }
-.adban-txt { flex: 1; min-width: 0; display: grid; gap: 3px; }
-.adban-txt b { font-size: 17px; }
-.adban-txt span { color: var(--muted); font-size: 14px; }
-.adban-steps { display: flex; gap: 6px; margin-top: 6px; }
-.adban-steps i { font: 700 12px/1 var(--mono); font-style: normal; padding: 5px 9px; border-radius: 7px; border: 1px solid var(--line2); color: var(--muted); }
-.adban-steps i.on { background: var(--octet); border-color: var(--octet); color: #2b1d00; }
-@media (max-width: 560px) { .adban { flex-wrap: wrap; } .adban .btn { width: 100%; } }
-.adplayer { position: fixed; inset: 0; z-index: 180; background: rgba(0, 0, 0, .9); display: grid; place-items: center; padding: 16px; }
-.ad-box { width: min(720px, 100%); background: var(--panel-solid); border: 1px solid var(--line2); border-radius: 18px; overflow: hidden; }
-.ad-top { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
-.ad-label { font: 600 12px/1 var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .08em; flex: 1; }
-.ad-timer { position: relative; width: 34px; height: 34px; display: grid; place-items: center; }
-.ad-timer svg { position: absolute; inset: 0; transform: rotate(-90deg); }
-.ad-timer circle { fill: none; stroke: var(--line2); stroke-width: 3; }
-.ad-timer circle.p { stroke: var(--accent); stroke-dasharray: 94.25; stroke-linecap: round; }
-.ad-timer b { font: 700 13px/1 var(--mono); }
-.ad-timer.done b { color: var(--accent); }
-.ad-x { width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--line2); background: transparent; }
-.ad-stage { position: relative; aspect-ratio: 16 / 9; background: #0a0b0d; overflow: hidden; display: flex; align-items: flex-end; }
-.ad-copy { position: relative; padding: 24px; z-index: 1; }
-.ad-copy small { font: 700 13px/1 var(--mono); color: var(--accent); }
-.ad-copy h3 { font-size: clamp(22px, 4vw, 34px); margin: 8px 0 6px; max-width: 520px; line-height: 1.1; }
-.ad-copy p { margin: 0; color: var(--muted); }
-.ad-bot { display: flex; align-items: center; gap: 10px; padding: 14px; flex-wrap: wrap; }
-.ad-reward { flex: 1; color: var(--muted); font-weight: 600; }
-.ad-reward b { color: var(--octet); }
-.ad-aqua { position: absolute; inset: 0; background: linear-gradient(#0a1a24, #04090d); font: 700 20px/1 var(--mono); color: #7fd8ff; }
-.ad-aqua span { position: absolute; left: -20%; white-space: nowrap; animation: swim linear infinite; }
-.ad-aqua span:nth-child(even) { color: #ffb36b; animation-direction: reverse; }
 @keyframes swim { to { left: 110%; } }
-.ad-eq { position: absolute; inset: 0 0 auto; height: 70%; display: flex; align-items: flex-end; gap: 1.5%; padding: 0 4%; }
-.ad-eq i { flex: 1; background: var(--accent); height: 30%; animation: eq .5s ease-in-out infinite alternate; }
-.ad-eq i:nth-child(3n) { background: #ff8a3d; }
 @keyframes eq { to { height: 92%; } }
-.ad-kernel { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 6px; background: #140c0d; padding-bottom: 60px; }
-.ad-kernel span { font: 800 64px/1 var(--mono); color: #e5484d; }
-.ad-kernel b { font: 800 22px/1 var(--mono); letter-spacing: .3em; }
 
 /* packs: titles only, printed big on the foil */
 .pk-face { justify-items: start; text-align: left; padding: 12cqw 9cqw 11cqw; }
@@ -607,3 +568,12 @@ main { max-width: 1180px; margin: 0 auto; padding: 22px 16px 120px; }
 .input:focus { border-color: var(--accent); }
 .soc-tabs .chip { text-decoration: none; }
 .gift-tag { font: 800 11px/1 var(--mono); text-transform: uppercase; letter-spacing: .06em; padding: 4px 7px; border-radius: 6px; background: var(--accent); color: var(--accent-ink); }
+
+/* admin */
+.adm-wrap { padding: 0; overflow-x: auto; }
+.adm-t { width: 100%; border-collapse: collapse; font-size: 14px; white-space: nowrap; }
+.adm-t th { text-align: left; font: 700 12px/1 var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); padding: 14px 12px; border-bottom: 1px solid var(--line); }
+.adm-t th[data-s] { cursor: pointer; } .adm-t th.on { color: var(--accent); }
+.adm-t td { padding: 11px 12px; border-bottom: 1px solid var(--line); }
+.adm-t tr:last-child td { border-bottom: 0; }
+.adm-t a { color: inherit; text-decoration: none; } .adm-t a:hover b { color: var(--accent); }

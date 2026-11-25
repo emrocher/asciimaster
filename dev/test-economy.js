@@ -67,23 +67,6 @@ r = await call('me', { tok: A, body: { octets: 9999 } });
 ok(r.status === 404 && (await call('me', { tok: A })).me.octets === bal, 'POST me with octets does nothing');
 ok((await call('sell', { tok: A, body: { ids: ['1 or 1=1'] } })).status === 400, 'garbage ids refused');
 
-console.log('ads');
-let ad = await call('ad/start', { tok: B, body: {} });
-ok(ad.ad > 0, 'ad started');
-ok((await call('ad/claim', { tok: B, body: { ad: ad.ad } })).status === 400, 'claim before the end refused');
-await q(`update ad_views set started_at = now() - interval '16 seconds' where id = $1`, [ad.ad]);
-const before = (await call('me', { tok: B })).me.octets;
-r = await call('ad/claim', { tok: B, body: { ad: ad.ad } });
-ok(r.amount === 3 && r.balance === before + 3, 'reward +3 after 15 s');
-ok((await call('ad/claim', { tok: B, body: { ad: ad.ad } })).status === 409, 'same ad cannot be claimed twice');
-ok((await call('ad/start', { tok: B, body: {} })).status === 429, 'cooldown between two ads');
-ok((await call('ad/claim', { tok: A, body: { ad: ad.ad } })).status === 409, 'cannot claim someone else’s ad');
-for (let k = 0; k < 8; k++) { await q(`update ad_views set claimed_at = now() - interval '1 minute' where user_id = 'zzbob'`); const a = await call('ad/start', { tok: B, body: {} }); await q(`update ad_views set started_at = now() - interval '16 seconds' where id = $1`, [a.ad]); await call('ad/claim', { tok: B, body: { ad: a.ad } }); }
-await q(`update ad_views set claimed_at = now() - interval '1 minute' where user_id = 'zzbob'`);
-ok((await call('ad/start', { tok: B, body: {} })).status === 429, 'daily cap of 9 ads');
-const adSum = (await q(`select sum(reward)::int as s from ad_views where user_id = 'zzbob'`))[0].s;
-ok(adSum === 30, '9 ads = 30 Octets (3 boosters)');
-
 console.log('booster stock and gift of the day');
 r = await call('signup', { body: { name: 'zzCarl', pass: 'secret3' } }); const Cc = r.token;
 ok(r.me.packs.length === 1 && r.me.packs[0][2] === 'gift', 'a new player finds the gift of the day in the stock');
@@ -142,6 +125,13 @@ await call('trades', { tok: E }); r = await call('me', { tok: E }); ok(r.me.soci
 ok((await call('gift', { tok: D, body: { to: 'zzeve', ids: [dc[0]] } })).status === 409, 'cannot give a card twice');
 await call('friend/remove', { tok: E, body: { id: 'zzdana' } });
 ok((await call('gift', { tok: D, body: { to: 'zzeve', ids: [dc[2]] } })).status === 403, 'no gift after unfriending');
+
+console.log('admin');
+ok((await call('admin/users', { tok: D })).status === 403, 'a normal player cannot see the accounts');
+await q(`update users set is_admin = true where id = 'zzdana'`);
+r = await call('admin/users', { tok: D });
+ok(r.users.length >= 5 && r.users.some((u) => u.id === 'zzeve') && !('hash' in r.users[0]) && !('salt' in r.users[0]), 'admin sees every account, never the passwords');
+ok((await call('me', { tok: D })).me.admin === true, 'me says admin');
 
 console.log('odds (3000 boosters of each kind)');
 await q(`update users set octets = 10000000 where id = 'zzbob'`);

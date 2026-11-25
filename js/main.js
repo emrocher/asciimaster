@@ -110,7 +110,7 @@ export async function route() {
   if (!S.me) return;
   const [, v = 'accueil', ...rest] = (location.hash || '#/accueil').split('/');
   const view = VIEWS[v] ? v : 'accueil';
-  const navV = { amis: 'profil', joueur: 'profil', echanges: 'profil' }[view] || view;
+  const navV = { amis: 'profil', joueur: 'profil', echanges: 'profil', admin: 'profil' }[view] || view;
   document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('on', a.dataset.v === navV));
   const el = $('#view');
   if (current !== view) { window.scrollTo(0, 0); current = view; }
